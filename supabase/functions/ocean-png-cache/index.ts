@@ -8,6 +8,7 @@ import {
   resolveInvocationSecrets,
   runOceanCacheJob,
 } from "./core.ts";
+import { buildJobHttpResult } from "./response.ts";
 
 Deno.serve(handleOceanCacheRequest);
 
@@ -43,34 +44,17 @@ export async function handleOceanCacheRequest(request: Request): Promise<Respons
   try {
     const storage = createSupabaseStoragePort(url, serviceKey, OCEAN_CACHE_BUCKET, fetcher);
     const result = await runOceanCacheJob(fetcher, storage);
-    return json({
-      OCEAN_CACHE_JOB: "SUCCEEDED",
-      published: result.published.map(summary),
-      skipped: result.skipped.map(summary),
-    }, 200);
+    const httpResult = buildJobHttpResult(result);
+    return json(httpResult.body, httpResult.status);
   } catch (error) {
     const code = error instanceof OceanCacheError ? error.code : "unexpected_failure";
-    const status = code === "job_partial_failure" ? 207 : 500;
     const message = error instanceof OceanCacheError ? error.message : "unexpected_failure";
     return json({
       OCEAN_CACHE_JOB: "FAILED",
       CODE: code,
       DETAIL: message.replace(/sb_secret_[A-Za-z0-9_-]+/g, "[redacted]"),
-    }, status);
+    }, 500);
   }
-}
-
-function summary(snapshot: {
-  spec: { id: string; objectPath: string };
-  sha256: string;
-  scientificTime: Date;
-}) {
-  return {
-    id: snapshot.spec.id,
-    object_path: snapshot.spec.objectPath,
-    sha256: snapshot.sha256,
-    scientific_time: snapshot.scientificTime.toISOString(),
-  };
 }
 
 function json(body: Record<string, unknown>, status: number): Response {

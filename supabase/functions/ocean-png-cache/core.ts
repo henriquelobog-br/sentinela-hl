@@ -1075,34 +1075,70 @@ export type JobResult = {
   published: ProductSnapshot[];
   skipped: ProductSnapshot[];
   failures: Array<{ id: string; code: string }>;
+  products: ProductResult[];
+};
+
+export type ProductStatus = "PUBLISHED" | "SKIPPED_SAME_DATE" | "FAILED";
+
+export type ProductResult = {
+  product: string;
+  status: ProductStatus;
+  scientificTime: Date | null;
+  code: string | null;
+};
+
+export type JobDependencies = {
+  collect: typeof collectProduct;
+  publish: typeof publishProduct;
 };
 
 export async function runOceanCacheJob(
   fetcher: Fetcher,
   storage: StoragePort,
   now = new Date(),
+  dependencies: Partial<JobDependencies> = {},
 ): Promise<JobResult> {
   const published: ProductSnapshot[] = [];
   const skipped: ProductSnapshot[] = [];
   const failures: Array<{ id: string; code: string }> = [];
+  const products: ProductResult[] = [];
+  const collect = dependencies.collect ?? collectProduct;
+  const publish = dependencies.publish ?? publishProduct;
   for (const spec of PRODUCTS) {
+    let scientificTime: Date | null = null;
     try {
-      const snapshot = await collectProduct(spec, fetcher, now);
-      const outcome = await publishProduct(snapshot, storage);
-      if (outcome.skipped) skipped.push(outcome);
-      else published.push(outcome);
+      const snapshot = await collect(spec, fetcher, now);
+      scientificTime = snapshot.scientificTime;
+      const outcome = await publish(snapshot, storage);
+      if (outcome.skipped) {
+        skipped.push(outcome);
+        products.push({
+          product: spec.id,
+          status: "SKIPPED_SAME_DATE",
+          scientificTime: outcome.scientificTime,
+          code: null,
+        });
+      } else {
+        published.push(outcome);
+        products.push({
+          product: spec.id,
+          status: "PUBLISHED",
+          scientificTime: outcome.scientificTime,
+          code: null,
+        });
+      }
     } catch (error) {
       const code = error instanceof OceanCacheError ? error.code : "unexpected_failure";
       failures.push({ id: spec.id, code });
+      products.push({
+        product: spec.id,
+        status: "FAILED",
+        scientificTime,
+        code,
+      });
     }
   }
-  if (failures.length) {
-    throw new OceanCacheError(
-      "job_partial_failure",
-      `ocean cache job failed: ${failures.map((item) => `${item.id}:${item.code}`).join(",")}`,
-    );
-  }
-  return { published, skipped, failures };
+  return { published, skipped, failures, products };
 }
 
 export function assertProjectUrl(url: string): string {
