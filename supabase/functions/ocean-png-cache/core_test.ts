@@ -4,7 +4,9 @@ import {
   OceanCacheError,
   PRODUCTS,
   SST_ANOMALY,
+  authorizeInvocation,
   publishProduct,
+  resolveInvocationSecrets,
   runOceanCacheJob,
   type Fetcher,
   type ProductSnapshot,
@@ -23,6 +25,20 @@ function assertEquals(actual: unknown, expected: unknown, message: string): void
   const left = JSON.stringify(actual);
   const right = JSON.stringify(expected);
   if (left !== right) throw new Error(`${message}: ${left} !== ${right}`);
+}
+
+function oceanErrorCode(callback: () => unknown): string {
+  try {
+    callback();
+  } catch (error) {
+    assert(error instanceof OceanCacheError, "expected OceanCacheError");
+    return error.code;
+  }
+  throw new Error("expected callback to fail");
+}
+
+function secretFixture(name: string): string {
+  return ["sb", "secret", name].join("_");
 }
 
 const offlineFetcher: Fetcher = async () => {
@@ -147,4 +163,88 @@ Deno.test("default publisher behavior remains available to injected collectors",
     publish: publishProduct,
   });
   assert(result.published.length === 3, "real publishProduct must remain the default-compatible path");
+});
+
+Deno.test("resolveInvocationSecrets accepts only the default secret", () => {
+  const secret = secretFixture("default_fixture");
+  const resolved = resolveInvocationSecrets({
+    SUPABASE_SECRET_KEYS: JSON.stringify({ default: secret }),
+  });
+
+  assertEquals(resolved, [secret], "default secret selection");
+  authorizeInvocation(new Headers({ apikey: secret }), resolved);
+});
+
+Deno.test("resolveInvocationSecrets accepts an ocean_cron_ named secret without default", () => {
+  const secret = secretFixture("cron_fixture");
+  const resolved = resolveInvocationSecrets({
+    SUPABASE_SECRET_KEYS: JSON.stringify({ ocean_cron_next: secret }),
+  });
+
+  assertEquals(resolved, [secret], "cron secret selection");
+  authorizeInvocation(new Headers({ apikey: secret }), resolved);
+});
+
+Deno.test("default and ocean_cron_ secrets both authenticate during rotation", () => {
+  const defaultSecret = secretFixture("default_fixture");
+  const cronSecret = secretFixture("cron_fixture");
+  const resolved = resolveInvocationSecrets({
+    SUPABASE_SECRET_KEYS: JSON.stringify({
+      default: defaultSecret,
+      ocean_cron_rotated: cronSecret,
+    }),
+  });
+
+  assertEquals(resolved, [defaultSecret, cronSecret], "rotation secret selection");
+  authorizeInvocation(new Headers({ apikey: defaultSecret }), resolved);
+  authorizeInvocation(new Headers({ apikey: cronSecret }), resolved);
+});
+
+Deno.test("unrelated named secret is ignored and cannot authenticate", () => {
+  const defaultSecret = secretFixture("default_fixture");
+  const unrelatedSecret = secretFixture("unrelated_fixture");
+  const resolved = resolveInvocationSecrets({
+    SUPABASE_SECRET_KEYS: JSON.stringify({
+      default: defaultSecret,
+      outra: unrelatedSecret,
+    }),
+  });
+
+  assertEquals(resolved, [defaultSecret], "unrelated entry must be ignored");
+  assertEquals(
+    oceanErrorCode(() => authorizeInvocation(new Headers({ apikey: unrelatedSecret }), resolved)),
+    "invocation_unauthenticated",
+    "unrelated secret authentication",
+  );
+});
+
+Deno.test("ocean_cron_ entries reject publishable and legacy JWT formats", () => {
+  const invalidSecrets = [
+    ["sb", "publishable", "fixture"].join("_"),
+    "ey" + "J.fixture.jwt",
+  ];
+
+  for (const secret of invalidSecrets) {
+    assertEquals(
+      oceanErrorCode(() =>
+        resolveInvocationSecrets({
+          SUPABASE_SECRET_KEYS: JSON.stringify({ ocean_cron_invalid: secret }),
+        })
+      ),
+      "secret_entry_invalid",
+      "invalid cron secret format",
+    );
+  }
+});
+
+Deno.test("object without default or ocean_cron_ entry is rejected", () => {
+  assertEquals(
+    oceanErrorCode(() =>
+      resolveInvocationSecrets({
+        SUPABASE_SECRET_KEYS: JSON.stringify({ outra: secretFixture("unrelated_fixture") }),
+      })
+    ),
+    "secret_entry_missing",
+    "missing authorized secret entry",
+  );
 });

@@ -218,6 +218,7 @@ export function timingSafeEqual(left: string, right: string): boolean {
 }
 
 export const AUTHORIZED_INVOCATION_SECRET_ENTRY = "default";
+export const AUTHORIZED_INVOCATION_SECRET_PREFIX = "ocean_cron_";
 
 type EnvReader =
   | { get(name: string): string | undefined }
@@ -245,10 +246,17 @@ export function resolveInvocationSecrets(env: EnvReader): string[] {
     throw new OceanCacheError("secret_config_invalid", "Invocation secret configuration is invalid");
   }
   const record = parsed as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(record, AUTHORIZED_INVOCATION_SECRET_ENTRY)) {
+  const selected = Object.entries(record).filter(([name]) =>
+    name === AUTHORIZED_INVOCATION_SECRET_ENTRY ||
+    name.startsWith(AUTHORIZED_INVOCATION_SECRET_PREFIX)
+  );
+  if (!selected.length) {
     throw new OceanCacheError("secret_entry_missing", "Authorized invocation secret entry is missing");
   }
-  const value = record[AUTHORIZED_INVOCATION_SECRET_ENTRY];
+  return selected.map(([, value]) => validateInvocationSecret(value));
+}
+
+export function validateInvocationSecret(value: unknown): string {
   if (typeof value !== "string") {
     throw new OceanCacheError("secret_entry_invalid", "Authorized invocation secret entry is invalid");
   }
@@ -263,7 +271,7 @@ export function resolveInvocationSecrets(env: EnvReader): string[] {
   ) {
     throw new OceanCacheError("secret_entry_invalid", "Authorized invocation secret entry is invalid");
   }
-  return [secret];
+  return secret;
 }
 
 function headerValue(
