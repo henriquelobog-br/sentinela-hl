@@ -12,6 +12,7 @@ import os
 import signal
 import stat
 import sys
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -52,6 +53,7 @@ DEFERRED_SOURCES = ("acled", "cams", "merra2")
 EXPECTED_SUPABASE_URL = "https://bugnxcgvnnxxfwnzskbm.supabase.co"
 INITIATED_BY = "o4c_continuous_degraded_v1"
 LEASE_NAME = "real_signals_degraded_v1"
+LEASE_HEARTBEAT_SECONDS = 300
 
 DEFAULT_ENV_FILE = Path(".env")
 DEFAULT_LOCK_FILE = Path("/tmp/sentinela-hl-o4c-operational.lock")
@@ -140,6 +142,8 @@ def _remote_concurrency_guard(
     timeout: float,
 ) -> Iterator[None]:
     token = str(uuid4())
+    stop_heartbeat = threading.Event()
+    heartbeat_errors: list[BaseException] = []
 
     acquired = _rpc_bool(
         url=url,
@@ -159,9 +163,40 @@ def _remote_concurrency_guard(
             "or a pipeline run is marked running"
         )
 
+    def heartbeat() -> None:
+        while not stop_heartbeat.wait(LEASE_HEARTBEAT_SECONDS):
+            try:
+                renewed = _rpc_bool(
+                    url=url,
+                    service_key=service_key,
+                    function="heartbeat_operational_run_lease",
+                    payload={
+                        "p_lease_name": LEASE_NAME,
+                        "p_token": token,
+                    },
+                    timeout=timeout,
+                )
+                if not renewed:
+                    raise OperationalRunnerError(
+                        "authoritative operational lease heartbeat was refused"
+                    )
+            except BaseException as exc:
+                heartbeat_errors.append(exc)
+                return
+
+    heartbeat_thread = threading.Thread(
+        target=heartbeat,
+        name="operational-lease-heartbeat",
+        daemon=True,
+    )
+    heartbeat_thread.start()
+
     try:
         yield
     finally:
+        active_exception = sys.exc_info()[0] is not None
+        stop_heartbeat.set()
+        heartbeat_thread.join(timeout=min(timeout, 5.0))
         released = _rpc_bool(
             url=url,
             service_key=service_key,
@@ -176,6 +211,10 @@ def _remote_concurrency_guard(
             raise OperationalRunnerError(
                 "authoritative operational lease release was refused"
             )
+        if heartbeat_errors and not active_exception:
+            raise OperationalRunnerError(
+                "authoritative operational lease heartbeat failed"
+            ) from heartbeat_errors[0]
 
 
 @contextmanager

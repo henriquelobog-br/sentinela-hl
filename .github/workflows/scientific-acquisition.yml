@@ -1,0 +1,122 @@
+name: Scientific acquisition
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Operational acquisition tier
+        required: true
+        type: choice
+        options:
+          - urgent
+          - coastal
+          - satellite
+          - contextual
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-scientific-acquisition
+  cancel-in-progress: false
+
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SENTINELA_SERVICE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+      SENTINELA_FIRMS_KEY: ${{ secrets.SENTINELA_FIRMS_MAP_KEY }}
+      SENTINELA_NASA_KEY: ${{ secrets.SENTINELA_NASA_API_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v4
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Create protected runtime environment
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          required = {
+              "SENTINELA_SUPABASE_SERVICE_KEY": os.environ.get("SENTINELA_SERVICE_KEY", ""),
+              "SENTINELA_FIRMS_MAP_KEY": os.environ.get("SENTINELA_FIRMS_KEY", ""),
+              "NASA_API_KEY": os.environ.get("SENTINELA_NASA_KEY", ""),
+          }
+          missing = [name for name, value in required.items() if not value]
+          if missing:
+              raise SystemExit("required hosted secret is missing")
+
+          values = {
+              "SENTINELA_SUPABASE_URL": "https://bugnxcgvnnxxfwnzskbm.supabase.co",
+              **required,
+          }
+          path = Path(".operational.env")
+          path.write_text(
+              "".join(f"{name}={value}\n" for name, value in values.items()),
+              encoding="utf-8",
+          )
+          path.chmod(0o600)
+          PY
+
+      - name: Select tier sources
+        id: tier
+        shell: bash
+        env:
+          REQUESTED_TIER: ${{ inputs.tier }}
+        run: |
+          case "$REQUESTED_TIER" in
+            urgent)
+              sources='usgs,nws-alerts,usgs-volcano,gdelt,donki'
+              ;;
+            coastal)
+              sources='openmeteo-weather,openmeteo-marine,noaa-coops,noaa-ndbc,firms'
+              ;;
+            satellite)
+              sources='cmr'
+              ;;
+            contextual)
+              sources='gvp'
+              ;;
+            *)
+              echo "unsupported tier" >&2
+              exit 2
+              ;;
+          esac
+          echo "sources=$sources" >> "$GITHUB_OUTPUT"
+
+      - name: Run controlled acquisition with one temporary-failure retry
+        shell: bash
+        run: |
+          status=1
+          for attempt in 1 2; do
+            echo "operational_attempt=$attempt"
+            set +e
+            .venv/bin/python -m sentinela.cli.run_operational \
+              --execute \
+              --env-file .operational.env \
+              --sources '${{ steps.tier.outputs.sources }}' \
+              --job-timeout-seconds 900
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 1 ]; then
+              echo "temporary_failure_retry=scheduled"
+              sleep 60
+            fi
+          done
+          exit "$status"
+
+      - name: Remove runtime environment
+        if: always()
+        shell: bash
+        run: rm -f .operational.env
