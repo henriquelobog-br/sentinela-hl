@@ -1,15 +1,6 @@
 name: Scientific acquisition
 
 on:
-  schedule:
-    - cron: '5 * * * *'
-    - cron: '25 */3 * * *'
-    - cron: '45 */6 * * *'
-    - cron: '35 1 * * *'
-    # One-time hosted-scheduler acceptance trigger. Removed after evidence.
-    - cron: '45 13 9 12 *'
-    - cron: '50 13 9 12 *'
-    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       tier:
@@ -85,16 +76,7 @@ jobs:
         shell: bash
         env:
           REQUESTED_TIER: ${{ inputs.tier }}
-          SCHEDULE_EXPRESSION: ${{ github.event.schedule }}
         run: |
-          if [ -z "$REQUESTED_TIER" ]; then
-            case "$SCHEDULE_EXPRESSION" in
-              '5 * * * *'|'45 13 9 12 *'|'50 13 9 12 *'|'*/5 * * * *') REQUESTED_TIER='urgent' ;;
-              '25 */3 * * *') REQUESTED_TIER='coastal' ;;
-              '45 */6 * * *') REQUESTED_TIER='satellite' ;;
-              '35 1 * * *') REQUESTED_TIER='contextual' ;;
-            esac
-          fi
           case "$REQUESTED_TIER" in
             urgent)
               sources='usgs,nws-alerts,usgs-volcano,gdelt,donki'
