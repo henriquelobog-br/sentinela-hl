@@ -8,6 +8,7 @@ on:
     - cron: '35 1 * * *'
     # One-time hosted-scheduler acceptance trigger. Removed after evidence.
     - cron: '45 13 9 12 *'
+    - cron: '50 13 9 12 *'
   workflow_dispatch:
     inputs:
       tier:
@@ -87,7 +88,7 @@ jobs:
         run: |
           if [ -z "$REQUESTED_TIER" ]; then
             case "$SCHEDULE_EXPRESSION" in
-              '5 * * * *'|'45 13 9 12 *') REQUESTED_TIER='urgent' ;;
+              '5 * * * *'|'45 13 9 12 *'|'50 13 9 12 *') REQUESTED_TIER='urgent' ;;
               '25 */3 * * *') REQUESTED_TIER='coastal' ;;
               '45 */6 * * *') REQUESTED_TIER='satellite' ;;
               '35 1 * * *') REQUESTED_TIER='contextual' ;;
