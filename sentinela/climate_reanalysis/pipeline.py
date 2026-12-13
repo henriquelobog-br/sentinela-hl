@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import tempfile
 from dataclasses import asdict, dataclass
+from dataclasses import field as dc_field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional, Protocol
@@ -63,6 +64,7 @@ class MonthResult:
     year_month: str
     rows: list[MonthlyRow]
     rejected: list[str]
+    warnings: list[str] = dc_field(default_factory=list)
 
 
 def compute_rows(
@@ -76,10 +78,16 @@ def compute_rows(
     ingested = (now or datetime.now(timezone.utc)).isoformat()
     rows: list[MonthlyRow] = []
     rejected: list[str] = []
+    warnings: list[str] = []
     for spec in VARIABLES.values():
         collection = COLLECTIONS[spec.collection]
         granule = granules[spec.collection]
         field = read_variable_field(files[spec.collection], spec, collection=collection.short_name, year_month=year_month)
+        if field.outlier_cells:
+            warnings.append(
+                f"{spec.name}: {field.outlier_cells} celula(s) fora da faixa fisica mascarada(s) "
+                f"(minimo {field.outlier_min:g}, maximo {field.outlier_max:g}); excluida(s) da media"
+            )
         for region in regions:
             agg = area_weighted_mean(field.values, field.lat, field.lon, region)
             if agg.value is None or agg.coverage < MIN_REGION_COVERAGE:
@@ -110,7 +118,7 @@ def compute_rows(
                     ingested_at=ingested,
                 )
             )
-    return MonthResult(year_month, rows, rejected)
+    return MonthResult(year_month, rows, rejected, warnings)
 
 
 def attach_baselines(result: MonthResult, source: BaselineSource) -> None:

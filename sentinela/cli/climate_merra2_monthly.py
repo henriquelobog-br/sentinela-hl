@@ -135,6 +135,8 @@ def main(
                         sort_keys=True,
                     )
                 )
+            for note in result.warnings:
+                log(f"aviso {ym} {note}")
             for reason in result.rejected:
                 log(f"rejeitado {reason}")
                 status = EXIT_DATA
