@@ -9,9 +9,12 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-# O token so e enviado ao host de dados do GES DISC (TEA aceita Bearer e responde 303 p/ URL assinada).
-TOKEN_HOSTS = frozenset({"data.gesdisc.earthdata.nasa.gov"})
-# Destinos de redirecionamento assinados (URL pre-assinada; nunca recebem o token).
+# Hosts que podem receber o header Authorization: Bearer.
+# O GES DISC (data.gesdisc.earthdata.nasa.gov) redireciona para urs.earthdata.nasa.gov/oauth/authorize
+# para validar o Bearer token e emitir o cookie de sessao de volta em data.gesdisc.earthdata.nasa.gov/login.
+GESDISC_HOSTS = frozenset({"data.gesdisc.earthdata.nasa.gov"})
+URS_HOST = "urs.earthdata.nasa.gov"
+# Destinos de redirecionamento assinados (URL pre-assinada; nunca recebem o token nem cookies).
 SIGNED_REDIRECT_HOSTS = frozenset(
     {
         "d2b3c3wh8s6en5.cloudfront.net",
@@ -19,7 +22,6 @@ SIGNED_REDIRECT_HOSTS = frozenset(
         "gesdisc-cumulus-prod-protected.s3.amazonaws.com",
     }
 )
-URS_HOST = "urs.earthdata.nasa.gov"
 HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
 DEFAULT_MAX_BYTES = 250 * 1024 * 1024
 _REDIRECTS = {301, 302, 303, 307, 308}
@@ -59,6 +61,11 @@ def _check_url(url: str, allowed: frozenset[str]) -> str:
     return host
 
 
+def _is_urs_authorize(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.hostname == URS_HOST and parts.path.startswith("/oauth/authorize")
+
+
 @dataclass(frozen=True)
 class DownloadResult:
     path: Path
@@ -73,7 +80,7 @@ class EarthdataDownloader:
         *,
         client: Optional[httpx.Client] = None,
         max_bytes: int = DEFAULT_MAX_BYTES,
-        max_redirects: int = 5,
+        max_redirects: int = 8,
         timeout: float = 180.0,
     ) -> None:
         if not token or not token.strip():
@@ -95,10 +102,12 @@ class EarthdataDownloader:
             raise EarthdataError(f"falha de rede no download ({type(exc).__name__})") from None
 
     def _download(self, url: str, dest: Path) -> DownloadResult:
-        host = _check_url(url, TOKEN_HOSTS)
+        host = _check_url(url, GESDISC_HOSTS)
         current = url
+        urs_hops = 0
         for _ in range(self._max_redirects + 1):
-            headers = {"Authorization": f"Bearer {self._token}"} if host in TOKEN_HOSTS else {}
+            send_bearer = host in GESDISC_HOSTS or _is_urs_authorize(current)
+            headers = {"Authorization": f"Bearer {self._token}"} if send_bearer else {}
             with self._client.stream("GET", current, headers=headers) as response:
                 status = response.status_code
                 if status in _REDIRECTS:
@@ -106,17 +115,24 @@ class EarthdataDownloader:
                     if not location:
                         raise EarthdataError(f"redirecionamento sem Location em {host}")
                     nxt = urljoin(current, location)
-                    nxt_host = urlsplit(nxt).hostname or ""
+                    nxt_host = _check_url(nxt, GESDISC_HOSTS | SIGNED_REDIRECT_HOSTS | {URS_HOST})
                     if nxt_host == URS_HOST:
-                        raise EarthdataAuthError(
-                            "Earthdata recusou o token (redirecionou para o login URS): "
-                            "token invalido/expirado ou EULA do GES DISC nao aceito"
-                        )
-                    host = _check_url(nxt, TOKEN_HOSTS | SIGNED_REDIRECT_HOSTS)
+                        if not _is_urs_authorize(nxt) or urs_hops >= 1:
+                            raise EarthdataAuthError(
+                                "Earthdata recusou o token (redirecionou para o login URS): "
+                                "token invalido/expirado ou EULA do GES DISC nao aceito"
+                            )
+                        urs_hops += 1
+                    host = nxt_host
                     current = nxt
                     continue
                 if status in (401, 403):
                     raise EarthdataAuthError(f"HTTP {status} em {host}: token invalido/expirado ou EULA nao aceito")
+                if host == URS_HOST:
+                    raise EarthdataAuthError(
+                        f"Earthdata retornou HTTP {status} no login URS: "
+                        "token invalido/expirado ou EULA do GES DISC nao aceito"
+                    )
                 if status != 200:
                     raise EarthdataError(f"HTTP {status} em {host}")
                 declared = response.headers.get("content-length")
