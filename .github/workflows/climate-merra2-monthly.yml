@@ -1,0 +1,79 @@
+name: Climate MERRA-2 monthly (Fase 3B)
+
+# MERRA-2 mensal e publicado em lote ~25-55 dias apos o fim do mes (ex.: out/2026 em 25/11/2026).
+# Duas tentativas por mes cobrem a janela; o upsert e idempotente.
+on:
+  schedule:
+    - cron: "17 12 18 * *"
+    - cron: "17 12 26 * *"
+  workflow_dispatch:
+    inputs:
+      year_month:
+        description: "Mes YYYY-MM (vazio = ultimo mes comum publicado nas 3 colecoes)"
+        required: false
+        default: ""
+        type: string
+      through_year_month:
+        description: "Opcional: mes final YYYY-MM para carga em lote (max. 36 meses)"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Calcular sem gravar no Supabase"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-merra2-monthly
+  cancel-in-progress: false
+
+jobs:
+  merra2-monthly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SENTINELA_EARTHDATA_TOKEN: ${{ secrets.SENTINELA_EARTHDATA_TOKEN }}
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo do scientific-acquisition).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Aggregate MERRA-2 native monthly means
+        shell: bash
+        env:
+          INPUT_YEAR_MONTH: ${{ inputs.year_month }}
+          INPUT_THROUGH: ${{ inputs.through_year_month }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "${INPUT_YEAR_MONTH:-}" ]; then
+            [[ "$INPUT_YEAR_MONTH" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || { echo "year_month invalido" >&2; exit 2; }
+            args+=(--year-month "$INPUT_YEAR_MONTH")
+          fi
+          if [ -n "${INPUT_THROUGH:-}" ]; then
+            [[ "$INPUT_THROUGH" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || { echo "through_year_month invalido" >&2; exit 2; }
+            args+=(--through-year-month "$INPUT_THROUGH")
+          fi
+          if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          mkdir -p "$RUNNER_TEMP/merra2"
+          .venv/bin/python -m sentinela.cli.climate_merra2_monthly --work-dir "$RUNNER_TEMP/merra2" "${args[@]}"
+
+      - name: Remove downloaded granules
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/merra2"
