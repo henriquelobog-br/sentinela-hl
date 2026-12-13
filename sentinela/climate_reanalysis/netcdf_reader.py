@@ -27,6 +27,9 @@ class GridField:
     values: np.ndarray  # convertido para a unidade de saida; NaN = mascarado
     output_unit: str
     masked_cells: int
+    outlier_cells: int = 0  # celulas fora da faixa fisica mascaradas (tolerancia limitada, ver VariableSpec)
+    outlier_min: float | None = None  # menor/maior valor bruto entre as celulas descartadas (diagnostico)
+    outlier_max: float | None = None
 
 
 def _norm_units(text: object) -> str:
@@ -98,13 +101,22 @@ def read_variable_field(path: Path, spec: VariableSpec, *, collection: str, year
         data = data * scale + offset
         data[mask] = np.nan
 
-    valid = data[np.isfinite(data)]
-    if valid.size == 0:
+    finite = np.isfinite(data)
+    n_valid = int(finite.sum())
+    if n_valid == 0:
         raise Merra2ContractError(f"{spec.name}: nenhuma celula valida")
-    bad = int(np.count_nonzero((valid < spec.raw_min) | (valid > spec.raw_max)))
+    out_of_range = finite & ((data < spec.raw_min) | (data > spec.raw_max))
+    bad = int(out_of_range.sum())
+    outlier_min = outlier_max = None
     if bad:
-        raise Merra2ContractError(
-            f"{spec.name}: {bad} celulas fora da faixa fisica [{spec.raw_min}, {spec.raw_max}] {sorted(spec.source_units)[0]}"
-        )
+        bad_values = data[out_of_range]
+        outlier_min, outlier_max = float(bad_values.min()), float(bad_values.max())
+        allowed = int(np.floor(spec.max_outlier_fraction * n_valid))
+        if bad > allowed:
+            raise Merra2ContractError(
+                f"{spec.name}: {bad} celulas fora da faixa fisica [{spec.raw_min}, {spec.raw_max}] "
+                f"{sorted(spec.source_units)[0]} (minimo {outlier_min:g}, maximo {outlier_max:g}; tolerado ate {allowed})"
+            )
+        data = np.where(out_of_range, np.nan, data)  # mascarado e contado; nunca entra na media
     converted = np.where(np.isfinite(data), spec.convert(data), np.nan)
-    return GridField(spec.name, lat, lon, converted, spec.output_unit, int(mask.sum()))
+    return GridField(spec.name, lat, lon, converted, spec.output_unit, int(mask.sum()), bad, outlier_min, outlier_max)

@@ -82,3 +82,43 @@ def test_missing_variable_rejected(tmp_path):
     path = write_merra2(tmp_path / "x.nc4", {"T2M": (uniform(300.0), "K")})
     with pytest.raises(Merra2ContractError, match="ausente"):
         read_variable_field(path, VARIABLES["DUEXTTAU"], collection="M2TMNXAER", year_month="2026-10")
+
+
+def test_aerosol_few_isolated_outlier_cells_are_masked_and_counted(tmp_path):
+    # Caso 1992-09: 2 celulas de TOTEXTTAU fora de [0, 10] nao devem derrubar o mes inteiro.
+    data = uniform(0.2)
+    data[100, 100] = 55.0
+    data[200, 300] = 12.5
+    path = write_merra2(tmp_path / "aer.nc4", {"TOTEXTTAU": (data, "1")})
+    f = read_variable_field(path, VARIABLES["TOTEXTTAU"], collection="M2TMNXAER", year_month="2026-10")
+    assert f.outlier_cells == 2
+    assert (f.outlier_min, f.outlier_max) == (12.5, 55.0)
+    assert np.isnan(f.values[100, 100]) and np.isnan(f.values[200, 300])
+    assert np.nanmax(f.values) == pytest.approx(0.2, abs=1e-6)  # outliers nao contaminam a media
+    glob = area_weighted_mean(f.values, f.lat, f.lon, REGIONS[0])
+    assert glob.valid_cells == 361 * 576 - 2 and glob.value == pytest.approx(0.2, abs=1e-6)
+
+
+def test_aerosol_negative_outlier_also_masked_within_tolerance(tmp_path):
+    data = uniform(0.2)
+    data[5, 5] = -0.5
+    path = write_merra2(tmp_path / "aer.nc4", {"TOTEXTTAU": (data, "1")})
+    f = read_variable_field(path, VARIABLES["TOTEXTTAU"], collection="M2TMNXAER", year_month="2026-10")
+    assert f.outlier_cells == 1 and f.outlier_min == pytest.approx(-0.5)
+
+
+def test_aerosol_many_outlier_cells_still_reject_month(tmp_path):
+    data = uniform(0.2)
+    data[:, :5] = 50.0  # 1805 celulas >> 0,01%
+    path = write_merra2(tmp_path / "aer.nc4", {"TOTEXTTAU": (data, "1")})
+    with pytest.raises(Merra2ContractError, match=r"faixa fisica.*maximo 50"):
+        read_variable_field(path, VARIABLES["TOTEXTTAU"], collection="M2TMNXAER", year_month="2026-10")
+
+
+def test_non_aerosol_variables_stay_strict_for_a_single_outlier_cell(tmp_path):
+    assert VARIABLES["T2M"].max_outlier_fraction == 0.0 and VARIABLES["PRECTOTCORR"].max_outlier_fraction == 0.0
+    data = uniform(1.0e-5)
+    data[10, 10] = 0.5  # fluxo absurdo
+    path = write_merra2(tmp_path / "flx.nc4", {"PRECTOTCORR": (data, "kg m-2 s-1")})
+    with pytest.raises(Merra2ContractError, match="faixa"):
+        read_variable_field(path, VARIABLES["PRECTOTCORR"], collection="M2TMNXFLX", year_month="2026-10")

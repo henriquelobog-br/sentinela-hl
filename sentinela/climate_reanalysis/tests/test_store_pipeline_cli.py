@@ -199,3 +199,44 @@ def test_cli_redacts_secrets_from_unexpected_errors(tmp_path):
 
 def test_cli_range_months():
     assert cli._months("2025-11", "2026-02") == ["2025-11", "2025-12", "2026-01", "2026-02"]
+
+
+def test_compute_rows_warns_and_counts_masked_aerosol_outliers(tmp_path):
+    files = synthetic_files(tmp_path)
+    tot = uniform(0.25)
+    tot[50, 50] = 99.0
+    tot[300, 400] = 11.0
+    files["M2TMNXAER"] = write_merra2(tmp_path / "aer2.nc4", {"DUEXTTAU": (uniform(0.1), "1"), "TOTEXTTAU": (tot, "1")})
+    res = compute_rows("2026-10", granules(), files)
+    assert len(res.rows) == len(REGIONS) * 4 and res.rejected == []
+    assert len(res.warnings) == 1 and res.warnings[0].startswith("TOTEXTTAU: 2 celula(s)")
+    by = {(r.region_key, r.variable): r for r in res.rows}
+    g = by[("global", "TOTEXTTAU")]
+    assert g.valid_cells == 361 * 576 - 2 and g.total_cells == 361 * 576
+    assert g.value == pytest.approx(0.25, abs=1e-6)
+    assert by[("global", "DUEXTTAU")].valid_cells == 361 * 576
+
+
+def test_cli_logs_warning_and_persists_month_with_masked_aerosol_outliers(tmp_path):
+    class OutlierDownloader(FakeDownloader):
+        def download(self, url, dest):
+            if "/M2TMNXAER." not in url:
+                return super().download(url, dest)
+            tot = uniform(0.25)
+            tot[10, 10] = 77.0
+            tot[20, 20] = 15.0
+            src = write_merra2(self.tmp / "aer_outlier.nc4", {"DUEXTTAU": (uniform(0.1), "1"), "TOTEXTTAU": (tot, "1")})
+            dest.write_bytes(src.read_bytes())
+            return type("R", (), {"bytes": dest.stat().st_size})()
+
+    store, out = FakeStore(), io.StringIO()
+    env = {"SENTINELA_EARTHDATA_TOKEN": TOKEN, "SUPABASE_URL": EXPECTED_SUPABASE_URL, "SUPABASE_SERVICE_ROLE_KEY": KEY}
+    code = cli.main(["--year-month", "2026-10"], env=env, cmr=FakeCmr(), downloader_factory=lambda t: OutlierDownloader(tmp_path),
+                    store_factory=lambda u, k: store, today=date(2026, 12, 13), out=out)
+    text = out.getvalue()
+    assert code == 0, text
+    assert "aviso 2026-10 TOTEXTTAU: 2 celula(s) fora da faixa fisica mascarada(s) (minimo 15, maximo 77)" in text
+    assert len(store.records) == 32
+    g = next(r for r in store.records if r["region_key"] == "global" and r["variable"] == "TOTEXTTAU")
+    assert g["valid_cells"] == 361 * 576 - 2 and g["total_cells"] == 361 * 576
+    assert TOKEN not in text and KEY not in text

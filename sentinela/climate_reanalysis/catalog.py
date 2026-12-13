@@ -11,6 +11,9 @@ BASELINE_FIRST_YEAR = 1991
 BASELINE_LAST_YEAR = 2020
 BASELINE_MIN_YEARS = 25
 MIN_REGION_COVERAGE = 0.9
+# Reanalise de aerossol pode ter pouquissimas celulas isoladas fora da faixa (ex.: 1992-09 apos o Pinatubo,
+# 2 de 207.936). Ate 0,01% das celulas validas e mascarado e contado; acima disso o mes e rejeitado.
+AEROSOL_MAX_OUTLIER_FRACTION = 1e-4
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,9 @@ class VariableSpec:
     convert: Callable[[float], float]
     out_min: float
     out_max: float
+    # Fracao maxima de celulas validas fora de [raw_min, raw_max] que e mascarada (NaN) em vez de
+    # rejeitar o mes inteiro. 0.0 = rigido (qualquer celula fora da faixa rejeita o mes).
+    max_outlier_fraction: float = 0.0
 
 
 def _kelvin_to_celsius(value: float) -> float:
@@ -59,8 +65,12 @@ VARIABLES: dict[str, VariableSpec] = {
     "PRECTOTCORR": VariableSpec(
         "PRECTOTCORR", "M2TMNXFLX", frozenset({"kg m-2 s-1"}), "mm/day", -1e-9, 0.01, _flux_to_mm_per_day, 0.0, 150.0
     ),
-    "DUEXTTAU": VariableSpec("DUEXTTAU", "M2TMNXAER", frozenset({"1", "dimensionless"}), "1", 0.0, 10.0, _identity, 0.0, 10.0),
-    "TOTEXTTAU": VariableSpec("TOTEXTTAU", "M2TMNXAER", frozenset({"1", "dimensionless"}), "1", 0.0, 10.0, _identity, 0.0, 10.0),
+    "DUEXTTAU": VariableSpec(
+        "DUEXTTAU", "M2TMNXAER", frozenset({"1", "dimensionless"}), "1", 0.0, 10.0, _identity, 0.0, 10.0, AEROSOL_MAX_OUTLIER_FRACTION
+    ),
+    "TOTEXTTAU": VariableSpec(
+        "TOTEXTTAU", "M2TMNXAER", frozenset({"1", "dimensionless"}), "1", 0.0, 10.0, _identity, 0.0, 10.0, AEROSOL_MAX_OUTLIER_FRACTION
+    ),
 }
 
 
