@@ -1,0 +1,68 @@
+name: Climate ENSO monthly (RONI/ONI + verificacao cruzada)
+
+# NOAA CPC: as paginas do ONI/RONI dizem "updated by the 5th of each month"; valores recentes podem
+# mudar por ate 2 meses. Cada execucao reprocessa os arquivos inteiros (upsert idempotente) e as
+# revisoes ficam registradas em public.climate_enso_revisions (trigger).
+on:
+  schedule:
+    # Dia 6: logo apos a atualizacao do CPC (ate o dia 5).
+    # Dia 13: segunda tentativa (atraso da fonte ou falha de rede no dia 6).
+    - cron: "23 14 6 * *"
+    - cron: "23 14 13 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar e calcular sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      accept_rebase:
+        description: "Aceitar mudanca do historico antigo (troca de base/versao) - so apos revisao humana"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-enso-monthly
+  cancel-in-progress: false
+
+jobs:
+  enso-monthly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo do MERRA-2 e do scientific-acquisition).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest ENSO indices
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ACCEPT_REBASE: ${{ inputs.accept_rebase }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal, nunca accept_rebase.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            if [ "${INPUT_ACCEPT_REBASE:-false}" = "true" ]; then
+              args+=(--accept-rebase)
+            fi
+          fi
+          .venv/bin/python -m sentinela.cli.climate_enso_monthly "${args[@]}"
