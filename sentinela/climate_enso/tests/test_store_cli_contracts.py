@@ -244,7 +244,8 @@ def sql() -> str:
 def test_050_follows_049_and_is_last():
     names = [p.name for p in sorted(Path("supabase/migrations").glob("*.sql"))]
     assert names.index(MIGRATION.name) == names.index("049_climate_merra2_monthly.sql") + 1
-    assert names[-1] == MIGRATION.name
+    # 051 (Fase OHC) veio depois; 050 nao e mais a ultima migracao.
+    assert names[-1] >= MIGRATION.name
 
 
 def test_050_rls_closed_no_policies_no_browser_roles():

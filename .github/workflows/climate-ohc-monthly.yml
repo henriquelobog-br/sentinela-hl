@@ -1,0 +1,67 @@
+name: Climate OHC monthly (NOAA NCEI + JMA)
+
+# NOAA NCEI: conteudo de calor do oceano "updated quarterly" (sem calendario publicado; a ultima regravacao
+# foi em 06/10/2026, ~98 dias apos o fim do trimestre). JMA: anual (20/02/2026).
+# Execucao mensal idempotente: sem dado novo, nenhuma linha muda. Revisoes ficam em
+# public.climate_ohc_revisions (trigger). O log avisa se o ultimo trimestre do NCEI tiver mais de 200 dias.
+on:
+  schedule:
+    # Dia 8 de cada mes.
+    - cron: "17 14 8 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar e calcular sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      accept_rebase:
+        description: "Aceitar mudanca do historico antigo (reprocessamento/troca de base do NCEI) - so apos revisao humana"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-ohc-monthly
+  cancel-in-progress: false
+
+jobs:
+  ohc-monthly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo do MERRA-2 e do ENSO).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest ocean heat content
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ACCEPT_REBASE: ${{ inputs.accept_rebase }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal, nunca accept_rebase.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            if [ "${INPUT_ACCEPT_REBASE:-false}" = "true" ]; then
+              args+=(--accept-rebase)
+            fi
+          fi
+          .venv/bin/python -m sentinela.cli.climate_ohc_monthly "${args[@]}"
