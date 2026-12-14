@@ -1,0 +1,68 @@
+name: Climate sea level monthly (CU + PSMSL + UHSLC + NGL)
+
+# CU SLRG: release "aproximadamente bimestral" (a ultima, 2026_rel2, saiu em 21/08/2026 com dados ate 27/06/2026).
+# PSMSL: ~anual (23/11/2026). UHSLC Fast Delivery: mensal (~1o dia do mes). NGL MIDAS: semanal.
+# Execucao mensal idempotente: sem dado novo, nenhuma linha muda. Revisoes ficam em
+# public.climate_sea_level_revisions (trigger). O log avisa se a ultima amostra do CU tiver mais de 200 dias.
+# Nao usa credenciais do Earthdata.
+on:
+  schedule:
+    # Dia 12 de cada mes, 14:47 UTC (11:47 em Brasilia).
+    - cron: "47 14 12 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar e calcular sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      accept_rebase:
+        description: "Aceitar mudanca do historico antigo (nova release do CU, reprocessamento/datum) - so apos revisao humana"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-sea-level-monthly
+  cancel-in-progress: false
+
+jobs:
+  sea-level-monthly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo do MERRA-2, ENSO e OHC).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest sea level
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ACCEPT_REBASE: ${{ inputs.accept_rebase }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal, nunca accept_rebase.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            if [ "${INPUT_ACCEPT_REBASE:-false}" = "true" ]; then
+              args+=(--accept-rebase)
+            fi
+          fi
+          .venv/bin/python -m sentinela.cli.climate_sea_level_monthly "${args[@]}"
