@@ -23,7 +23,7 @@ def _parser() -> argparse.ArgumentParser:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--persist", action="store_true")
-    parser.add_argument("--source", choices=("cams", "cmr", "merra2", "usgs", "openmeteo-weather", "openmeteo-marine", "openmeteo-climate", "nws-alerts", "noaa-coops", "noaa-ndbc", "donki", "usgs-volcano", "gvp", "gdelt", "acled", "firms", "all"), default="all")
+    parser.add_argument("--source", choices=("cams", "cmr", "merra2", "usgs", "openmeteo-weather", "openmeteo-marine", "openmeteo-climate", "nws-alerts", "noaa-coops", "noaa-ndbc", "donki", "usgs-volcano", "gvp", "gdelt", "acled", "firms", "crw-coral", "all"), default="all")
     return parser
 
 
