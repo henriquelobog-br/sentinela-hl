@@ -17,7 +17,8 @@ def sql() -> str:
 def test_049_follows_048():
     names = [p.name for p in sorted(Path("supabase/migrations").glob("*.sql"))]
     assert names.index(MIGRATION.name) == names.index("048_scientific_dashboard_seismic_coverage.sql") + 1
-    assert names[-1] == MIGRATION.name
+    # 049 deixou de ser a ultima com a 050 (Fase ENSO); a ordem 048 -> 049 continua garantida acima.
+    assert names[-1] >= MIGRATION.name
 
 
 def test_rls_closed_no_policies_no_browser_roles():
