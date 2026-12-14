@@ -53,7 +53,7 @@ def test_workflow_contract():
     wf = yaml.safe_load(text)
     on = wf.get("on") or wf.get(True)
     crons = [c["cron"] for c in on["schedule"]]
-    assert {c.split()[2] for c in crons} == {"18", "26"}
+    assert {c.split()[2] for c in crons} == {"22", "28"}
     inputs = on["workflow_dispatch"]["inputs"]
     assert {"year_month", "dry_run"} <= set(inputs)
     assert wf["permissions"] == {"contents": "read"}
@@ -67,3 +67,12 @@ def test_workflow_contract():
         assert "SENTINELA_EARTHDATA_TOKEN" not in run and "SERVICE_ROLE_KEY" not in run
         assert "set -x" not in run
     assert "VITE_" not in text
+
+
+def test_workflow_scheduled_mode_only_for_schedule_without_inputs():
+    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    step = next(s for s in wf["jobs"]["merra2-monthly"]["steps"] if "sentinela.cli.climate_merra2_monthly" in s.get("run", ""))
+    assert step["env"]["EVENT_NAME"] == GH + " github.event_name }}"
+    run = step["run"]
+    assert 'if [ "${EVENT_NAME:-}" = "schedule" ] && [ -z "${INPUT_YEAR_MONTH:-}" ] && [ -z "${INPUT_THROUGH:-}" ]; then' in run
+    assert run.count("--scheduled") == 1

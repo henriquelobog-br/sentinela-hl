@@ -11,7 +11,8 @@ import pytest
 from sentinela.cli import climate_merra2_monthly as cli
 from sentinela.cli.run_operational import EXPECTED_SUPABASE_URL as RUNNER_URL
 from sentinela.climate_reanalysis.catalog import COLLECTIONS, REGIONS
-from sentinela.climate_reanalysis.cmr import Granule
+from sentinela.climate_reanalysis.cmr import CmrError, Granule
+from sentinela.climate_reanalysis.earthdata import EarthdataError
 from sentinela.climate_reanalysis.pipeline import attach_baselines, compute_rows
 from sentinela.climate_reanalysis.store import EXPECTED_SUPABASE_URL, ClimateStoreError, SupabaseClimateStore
 from sentinela.climate_reanalysis.tests.helpers import LAT, uniform, write_merra2
@@ -135,7 +136,8 @@ class FakeDownloader:
 
     def download(self, url, dest):
         short = url.split("/MERRA2_MONTHLY/")[1].split(".")[0]
-        src = synthetic_files(self.tmp)[short]
+        yyyymm = url.rsplit(".", 2)[1]
+        src = synthetic_files(self.tmp, f"{yyyymm[:4]}-{yyyymm[4:]}")[short]
         dest.write_bytes(src.read_bytes())
         return type("R", (), {"bytes": dest.stat().st_size})()
 
@@ -240,3 +242,123 @@ def test_cli_logs_warning_and_persists_month_with_masked_aerosol_outliers(tmp_pa
     g = next(r for r in store.records if r["region_key"] == "global" and r["variable"] == "TOTEXTTAU")
     assert g["valid_cells"] == 361 * 576 - 2 and g["total_cells"] == 361 * 576
     assert TOKEN not in text and KEY not in text
+
+
+# --- modo agendado (--scheduled) ---------------------------------------------------------------
+
+
+class PublishingCmr(FakeCmr):
+    """CMR sintetico: so conhece granulos ate latest (inclusive)."""
+
+    def __init__(self, latest="2026-10"):
+        self.latest_ym = latest
+
+    def latest(self, c):
+        return granules(self.latest_ym)[c.short_name]
+
+    def for_month(self, c, ym):
+        if ym > self.latest_ym:
+            raise CmrError(f"{c.short_name} ainda sem granulo publicado para {ym}")
+        return granules(ym)[c.short_name]
+
+
+def run_scheduled(argv, tmp_path, *, today, cmr, store, downloader=None):
+    out = io.StringIO()
+    env = {"SENTINELA_EARTHDATA_TOKEN": TOKEN, "SUPABASE_URL": EXPECTED_SUPABASE_URL, "SUPABASE_SERVICE_ROLE_KEY": KEY}
+    code = cli.main(argv, env=env, cmr=cmr, downloader_factory=lambda t: downloader or FakeDownloader(tmp_path),
+                    store_factory=lambda u, k: store, today=today, out=out)
+    return code, out.getvalue()
+
+
+def test_previous_months_wraps_year():
+    assert cli._previous_months(date(2026, 12, 22), 2) == ["2026-10", "2026-11"]
+    assert cli._previous_months(date(2027, 1, 28), 2) == ["2026-11", "2026-12"]
+
+
+def test_scheduled_targets_two_previous_months_and_is_idempotent(tmp_path):
+    store = FakeStore()
+    code, out = run_scheduled(["--scheduled"], tmp_path, today=date(2026, 12, 22), cmr=PublishingCmr("2026-11"), store=store)
+    assert code == 0, out
+    assert "agendado meses_alvo=2026-10,2026-11" in out
+    assert sorted({r["year_month"] for r in store.records}) == ["2026-10-01", "2026-11-01"]
+    assert len(store.records) == 64
+    first = {(r["year_month"], r["region_key"], r["variable"]): r["value"] for r in store.records}
+    store2 = FakeStore()
+    code, out = run_scheduled(["--scheduled"], tmp_path, today=date(2026, 12, 28), cmr=PublishingCmr("2026-11"), store=store2)
+    assert code == 0, out
+    assert {(r["year_month"], r["region_key"], r["variable"]): r["value"] for r in store2.records} == first
+
+
+def test_scheduled_unpublished_previous_month_succeeds_without_writing_it(tmp_path):
+    store = FakeStore()
+    code, out = run_scheduled(["--scheduled"], tmp_path, today=date(2026, 12, 22), cmr=PublishingCmr("2026-10"), store=store)
+    assert code == 0, out
+    assert "agendado_nao_publicado year_month=2026-11" in out
+    assert {r["year_month"] for r in store.records} == {"2026-10-01"} and len(store.records) == 32
+    assert "erro_dados" not in out
+
+
+def test_scheduled_download_404_is_not_published_yet(tmp_path):
+    class NotFound(FakeDownloader):
+        def download(self, url, dest):
+            if ".202611." in url:
+                raise EarthdataError("HTTP 404 em data.gesdisc.earthdata.nasa.gov")
+            return super().download(url, dest)
+
+    store = FakeStore()
+    code, out = run_scheduled(["--scheduled"], tmp_path, today=date(2026, 12, 28), cmr=PublishingCmr("2026-11"),
+                              store=store, downloader=NotFound(tmp_path))
+    assert code == 0, out
+    assert "agendado_nao_publicado year_month=2026-11" in out
+    assert {r["year_month"] for r in store.records} == {"2026-10-01"}
+
+
+def test_scheduled_other_errors_still_fail(tmp_path):
+    class Broken(FakeCmr):
+        def for_month(self, c, ym):
+            raise CmrError("CMR respondeu HTTP 503")
+
+    store = FakeStore()
+    code, out = run_scheduled(["--scheduled"], tmp_path, today=date(2026, 12, 22), cmr=Broken(), store=store)
+    assert code == cli.EXIT_DATA and "erro_dados" in out and store.records == []
+
+    class ServerError(FakeDownloader):
+        def download(self, url, dest):
+            raise EarthdataError("HTTP 500 em data.gesdisc.earthdata.nasa.gov")
+
+    code, out = run_scheduled(["--scheduled"], tmp_path, today=date(2026, 12, 22), cmr=PublishingCmr("2026-11"),
+                              store=store, downloader=ServerError(tmp_path))
+    assert code == cli.EXIT_DATA and "agendado_nao_publicado" not in out and store.records == []
+
+
+def test_manual_missing_month_still_fails(tmp_path):
+    store = FakeStore()
+    code, out = run_scheduled(["--year-month", "2026-11"], tmp_path, today=date(2026, 12, 22),
+                              cmr=PublishingCmr("2026-10"), store=store)
+    assert code == cli.EXIT_DATA and "erro_dados" in out and store.records == []
+
+
+def test_scheduled_rejects_explicit_month(tmp_path):
+    code, out = run_scheduled(["--scheduled", "--year-month", "2026-10"], tmp_path, today=date(2026, 12, 22),
+                              cmr=PublishingCmr(), store=FakeStore())
+    assert code == cli.EXIT_CONFIG and "erro_config" in out
+
+
+def test_incomplete_month_is_never_written(tmp_path):
+    class LowCoverage(FakeDownloader):
+        def download(self, url, dest):
+            if "/M2TMNXSLV." not in url:
+                return super().download(url, dest)
+            data = uniform(300.0)
+            data[(LAT >= -15) & (LAT <= 5), :] = np.nan
+            src = write_merra2(self.tmp / "slv_low.nc4", {"T2M": (data, "K")})
+            dest.write_bytes(src.read_bytes())
+            return type("R", (), {"bytes": dest.stat().st_size})()
+
+    for argv in (["--year-month", "2026-10"], ["--scheduled"]):
+        store = FakeStore()
+        code, out = run_scheduled(argv, tmp_path, today=date(2026, 12, 22), cmr=PublishingCmr("2026-11"),
+                                  store=store, downloader=LowCoverage(tmp_path))
+        assert code == cli.EXIT_DATA, out
+        assert "rejeitado amazon/T2M" in out and "nao_gravado" in out
+        assert store.records == []

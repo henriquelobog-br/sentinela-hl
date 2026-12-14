@@ -1,11 +1,14 @@
 name: Climate MERRA-2 monthly (Fase 3B)
 
-# MERRA-2 mensal e publicado em lote ~25-55 dias apos o fim do mes (ex.: out/2026 em 25/11/2026).
-# Duas tentativas por mes cobrem a janela; o upsert e idempotente.
+# MERRA-2 mensal: segundo o FAQ do GES DISC, normalmente disponivel entre os dias 20 e 25 do mes seguinte.
+# Duas tentativas por mes (dias 22 e 28, UTC); a execucao agendada reprocessa os 2 meses anteriores
+# (catch-up de publicacao atrasada) e o upsert e idempotente.
 on:
   schedule:
-    - cron: "17 12 18 * *"
-    - cron: "17 12 26 * *"
+    # Dia 22: dentro da janela tipica (20-25), pega o mes cedo quando ja publicado.
+    # Dia 28: depois da janela tipica; se ainda faltar, o mes e recuperado no mes seguinte (catch-up).
+    - cron: "17 12 22 * *"
+    - cron: "17 12 28 * *"
   workflow_dispatch:
     inputs:
       year_month:
@@ -56,6 +59,7 @@ jobs:
           INPUT_YEAR_MONTH: ${{ inputs.year_month }}
           INPUT_THROUGH: ${{ inputs.through_year_month }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           args=()
@@ -69,6 +73,10 @@ jobs:
           fi
           if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
             args+=(--dry-run)
+          fi
+          # Agendado e sem mes informado: modo agendado (2 meses anteriores; mes ainda nao publicado = sucesso sem gravar).
+          if [ "${EVENT_NAME:-}" = "schedule" ] && [ -z "${INPUT_YEAR_MONTH:-}" ] && [ -z "${INPUT_THROUGH:-}" ]; then
+            args+=(--scheduled)
           fi
           mkdir -p "$RUNNER_TEMP/merra2"
           .venv/bin/python -m sentinela.cli.climate_merra2_monthly --work-dir "$RUNNER_TEMP/merra2" "${args[@]}"
