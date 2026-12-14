@@ -20,13 +20,22 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
+from sentinela.climate_reanalysis.catalog import REGIONS, VARIABLES
 from sentinela.climate_reanalysis.cmr import CmrClient, CmrError, discover, validate_year_month
-from sentinela.climate_reanalysis.earthdata import EarthdataAuthError, EarthdataDownloader, EarthdataError, redact
+from sentinela.climate_reanalysis.earthdata import (
+    EarthdataAuthError,
+    EarthdataDownloader,
+    EarthdataError,
+    redact,
+)
 from sentinela.climate_reanalysis.netcdf_reader import Merra2ContractError
 from sentinela.climate_reanalysis.pipeline import attach_baselines, process_month
 from sentinela.climate_reanalysis.store import ClimateStoreError, SupabaseClimateStore
 
 MAX_RANGE_MONTHS = 36
+# Modo agendado: mes anterior + o anterior a ele (catch-up de publicacao atrasada ou falha anterior).
+SCHEDULED_LOOKBACK_MONTHS = 2
+EXPECTED_ROWS_PER_MONTH = len(REGIONS) * len(VARIABLES)
 EXIT_OK, EXIT_DATA, EXIT_CONFIG, EXIT_AUTH = 0, 1, 2, 3
 
 
@@ -40,6 +49,25 @@ def _months(start: str, end: str) -> list[str]:
     return out
 
 
+def _previous_months(today: date, count: int) -> list[str]:
+    """Os `count` meses anteriores ao mes de `today`, em ordem cronologica."""
+    y, m = today.year, today.month
+    out = []
+    for _ in range(count):
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+        out.append(f"{y:04d}-{m:02d}")
+    return list(reversed(out))
+
+
+def _not_published_yet(month: Optional[str], exc: Exception) -> bool:
+    """Mes pedido explicitamente e ausente no CMR, ou granulo listado mas ainda indisponivel (HTTP 404)."""
+    if month is None:
+        return False
+    if isinstance(exc, CmrError):
+        return str(exc).endswith(f"ainda sem granulo publicado para {month}")
+    return type(exc) is EarthdataError and str(exc).startswith("HTTP 404 ")
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="MERRA-2 nativo mensal (Fase 3B de Clima)")
     p.add_argument("--year-month", help="YYYY-MM (padrao: ultimo mes comum publicado nas 3 colecoes)")
@@ -47,6 +75,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="calcula sem gravar no Supabase")
     p.add_argument("--discover-only", action="store_true", help="so consulta o CMR (sem token)")
     p.add_argument("--work-dir", type=Path, default=None)
+    p.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="modo agendado: processa os 2 meses anteriores; mes ainda nao publicado termina com sucesso sem gravar",
+    )
     return p
 
 
@@ -82,14 +115,21 @@ def main(
                 months = [args.year_month]
         elif args.through_year_month:
             raise ValueError("--through-year-month exige --year-month")
+        elif args.scheduled:
+            months = []  # definido depois, com a data de hoje
         else:
             months = [None]
+        if args.scheduled and (args.year_month or args.through_year_month):
+            raise ValueError("--scheduled nao aceita --year-month/--through-year-month")
     except ValueError as exc:
         log(f"erro_config: {exc}")
         return EXIT_CONFIG
 
     cmr = cmr or CmrClient()
     today = today or datetime.now(timezone.utc).date()
+    if args.scheduled and not months:
+        months = list(_previous_months(today, SCHEDULED_LOOKBACK_MONTHS))
+        log(f"agendado meses_alvo={','.join(m for m in months if m)}")
 
     store = None
     if not args.dry_run and not args.discover_only:
@@ -140,7 +180,13 @@ def main(
             for reason in result.rejected:
                 log(f"rejeitado {reason}")
                 status = EXIT_DATA
-            if store is not None:
+            if result.rejected or len(result.rows) != EXPECTED_ROWS_PER_MONTH:
+                log(
+                    f"nao_gravado year_month={ym} rows={len(result.rows)}/{EXPECTED_ROWS_PER_MONTH} "
+                    "regioes/variaveis rejeitadas; mes incompleto nunca e gravado"
+                )
+                status = EXIT_DATA
+            elif store is not None:
                 n = store.upsert([r.record() for r in result.rows])
                 log(f"upsert_ok year_month={ym} rows={n}")
             else:
@@ -148,6 +194,12 @@ def main(
         except EarthdataAuthError as exc:
             log(f"erro_auth: {exc}")
             return EXIT_AUTH
+        except (CmrError, EarthdataError) as exc:
+            if args.scheduled and _not_published_yet(month, exc):
+                log(f"agendado_nao_publicado year_month={month}: ainda nao publicado; nada gravado ({exc})")
+                continue
+            log(f"erro_dados {type(exc).__name__}: {exc}")
+            status = EXIT_DATA
         except (CmrError, EarthdataError, Merra2ContractError, ClimateStoreError, ValueError) as exc:
             log(f"erro_dados {type(exc).__name__}: {exc}")
             status = EXIT_DATA
