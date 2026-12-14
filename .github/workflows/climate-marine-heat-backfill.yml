@@ -1,0 +1,73 @@
+name: Climate marine heat backfill (CRW global BAA since 1985)
+
+# Disparo MANUAL. Um dia por vez: baixa o BAA de 8 categorias (0,6-0,9 MB), conta os pixels de recife em cada
+# nivel, descarta o arquivo. Nada vai para o disco do runner; so os numeros vao para o Supabase.
+# Retomavel e idempotente: pula os dias ja gravados; para sozinho antes do limite de 6 h e pode ser disparado de novo.
+on:
+  workflow_dispatch:
+    inputs:
+      year_start:
+        description: "Primeiro ano (o BAA diario comeca em 25/03/1985)"
+        required: true
+        default: "1985"
+        type: string
+      year_end:
+        description: "Ultimo ano"
+        required: true
+        default: "2026"
+        type: string
+      dry_run:
+        description: "Calcular sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      max_days:
+        description: "Limite de dias por execucao (0 = sem limite)"
+        required: false
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-marine-heat
+  cancel-in-progress: false
+
+jobs:
+  marine-heat-backfill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Backfill global BAA statistic
+        shell: bash
+        env:
+          INPUT_YEAR_START: ${{ inputs.year_start }}
+          INPUT_YEAR_END: ${{ inputs.year_end }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MAX_DAYS: ${{ inputs.max_days }}
+        run: |
+          set -euo pipefail
+          for value in "$INPUT_YEAR_START" "$INPUT_YEAR_END" "$INPUT_MAX_DAYS"; do
+            if ! [[ "$value" =~ ^[0-9]{1,4}$ ]]; then
+              echo "entrada invalida" >&2
+              exit 2
+            fi
+          done
+          args=(--year-start "$INPUT_YEAR_START" --year-end "$INPUT_YEAR_END" --max-days "$INPUT_MAX_DAYS" --deadline-minutes 330)
+          if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          .venv/bin/python -m sentinela.cli.climate_marine_heat_backfill "${args[@]}"

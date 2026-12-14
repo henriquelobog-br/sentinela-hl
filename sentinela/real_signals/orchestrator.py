@@ -60,6 +60,7 @@ from .collectors import CamsCollector, CmrCollector, CollectionResult, Merra2Col
 from .acled import AcledCollector, possible_cross_source_matches
 from .config import RealSignalSettings
 from .climate import OpenMeteoClimateCollector
+from .coral import CrwCoralCollector
 from .firms import FirmsCollector
 from .multithematic import (
     DonkiCollector, OpenMeteoMarineCollector, OpenMeteoWeatherCollector,
@@ -165,6 +166,7 @@ _COLLECTOR_AREAS: dict[str, tuple[str, ...]] = {
     "gdelt": ("scientific_geopolitics",),
     "acled": ("scientific_geopolitics",),
     "firms": ("environmental_monitoring", "volcanology"),
+    "crw-coral": ("oceanography",),
 }
 
 
@@ -614,6 +616,7 @@ def _execute_real_signals(
         "gdelt": GdeltCollector(settings),
         "acled": AcledCollector(settings),
         "firms": FirmsCollector(settings),
+        "crw-coral": CrwCoralCollector(settings),
     }
     results: list[CollectionResult] = []
     requested_results: dict[str, CollectionResult] = {}

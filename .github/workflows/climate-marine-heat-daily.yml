@@ -1,0 +1,73 @@
+name: Climate marine heat daily (CRW + OISST)
+
+# NOAA Coral Reef Watch: estacoes virtuais atualizadas ~21h UTC; arquivos 5 km do dia anterior ~14h UTC.
+# NOAA OISST v2.1 (PSL): dia anterior publicado com ~1 dia de atraso (preliminar, revisado depois).
+# Execucao diaria idempotente: so dias novos/revisados mudam; upsert repetido sem mudanca e no-op (trigger).
+# O historico global do BAA desde 1985 e preenchido pelo workflow separado climate-marine-heat-backfill.
+# Nao usa credenciais do Earthdata; nenhuma fonte exige login.
+on:
+  schedule:
+    # Todo dia, 12:23 UTC (09:23 em Brasilia).
+    - cron: "23 12 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar e calcular sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-marine-heat
+  cancel-in-progress: false
+
+jobs:
+  marine-heat-daily:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo do MERRA-2, ENSO, OHC e nivel do mar).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest marine heat (VS, MHW, global BAA, map)
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          .venv/bin/python -m sentinela.cli.climate_marine_heat_daily "${args[@]}"
+
+      - name: Coral heat-stress signals (Sinais, coletor crw-coral)
+        if: always()
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
+          SENTINELA_SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+          SENTINELA_SUPABASE_SERVICE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          mode=--persist
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+            mode=--dry-run
+          fi
+          .venv/bin/python -m sentinela.cli.generate_real_signals "$mode" --source crw-coral
