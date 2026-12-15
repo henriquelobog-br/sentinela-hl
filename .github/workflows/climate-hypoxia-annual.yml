@@ -1,0 +1,68 @@
+name: Climate hypoxia annual (Gulf of Mexico dead zone)
+
+# Zona hipoxica do Golfo do Mexico (plataforma LA-TX; area de fundo com O2 < 2 mg/L, cruzeiro de julho LUMCON/LSU).
+# 1985-2014: arquivo CC0 do GRIIDC (doi 10.7266/N7GF0RKZ), baixado pela API publica. 2015+: comunicados NOAA
+# (dominio publico) transcritos em sentinela/climate_hypoxia/data/gulf_noaa_releases.csv e revisados por PR.
+# Dado ANUAL: a NOAA anuncia no inicio de agosto; a execucao agendada roda 1x por ano, em 15/09, e e idempotente
+# (sem dado novo, nenhuma linha muda). Revisoes de valor ficam em public.climate_hypoxia_revisions (trigger da 058).
+on:
+  schedule:
+    # 15 de setembro (11:41 em Brasilia), depois do comunicado anual da NOAA.
+    - cron: "41 14 15 9 *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      accept_rebase:
+        description: "Aceitar mudanca de area ja gravada (arquivo novo do GRIIDC/correcao NOAA) - so apos revisao humana"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-hypoxia-annual
+  cancel-in-progress: false
+
+jobs:
+  hypoxia-annual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo das outras fases de clima).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest Gulf of Mexico hypoxia (annual)
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ACCEPT_REBASE: ${{ inputs.accept_rebase }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal, nunca accept_rebase.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            if [ "${INPUT_ACCEPT_REBASE:-false}" = "true" ]; then
+              args+=(--accept-rebase)
+            fi
+          fi
+          .venv/bin/python -m sentinela.cli.climate_hypoxia_annual "${args[@]}"
