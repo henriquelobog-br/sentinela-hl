@@ -1,4 +1,5 @@
--- 057_verificacao.sql: UMA consulta (somente leitura) apos a 057. Esperado: todas as linhas com ok = true.
+-- 057_verificacao.sql: UMA consulta, somente leitura, apos a 057.
+-- Esperado: 8 linhas, todas com ok = true.
 with t(n) as (values
   ('climate_amoc_monthly'),
   ('climate_atlantic_sst_monthly'),
