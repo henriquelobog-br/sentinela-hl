@@ -1,0 +1,307 @@
+Row Type,Variable Name,Attribute Name,Data Type,Value
+attribute,NC_GLOBAL,cdm_data_type,String,Other
+attribute,NC_GLOBAL,Conventions,String,"COARDS, CF-1.6, ACDD-1.3"
+attribute,NC_GLOBAL,creator_email,String,info@bco-dmo.org
+attribute,NC_GLOBAL,creator_name,String,BCO-DMO
+attribute,NC_GLOBAL,creator_url,String,https://www.bco-dmo.org/
+attribute,NC_GLOBAL,defaultDataQuery,String,&amp;time&lt;now
+attribute,NC_GLOBAL,doi,String,10.26008/1912/bco-dmo.3782.10
+attribute,NC_GLOBAL,Easternmost_Easting,double,-60.447
+attribute,NC_GLOBAL,geospatial_lat_max,double,35.667
+attribute,NC_GLOBAL,geospatial_lat_min,double,24.759
+attribute,NC_GLOBAL,geospatial_lat_units,String,degrees_north
+attribute,NC_GLOBAL,geospatial_lon_max,double,-60.447
+attribute,NC_GLOBAL,geospatial_lon_min,double,-66.169
+attribute,NC_GLOBAL,geospatial_lon_units,String,degrees_east
+attribute,NC_GLOBAL,geospatial_vertical_max,double,4987.3
+attribute,NC_GLOBAL,geospatial_vertical_min,double,0.1
+attribute,NC_GLOBAL,geospatial_vertical_positive,String,down
+attribute,NC_GLOBAL,geospatial_vertical_units,String,m
+attribute,NC_GLOBAL,infoUrl,String,https://osprey.bco-dmo.org/dataset/3782
+attribute,NC_GLOBAL,institution,String,BCO-DMO
+attribute,NC_GLOBAL,license,String,"The data may be used and redistributed for free but is not intended\nfor legal use, since it may contain inaccuracies. Neither the data\nContributor, ERD, NOAA, nor the United States Government, nor any\nof their employees or contractors, makes any warranty, express or\nimplied, including warranties of merchantability and fitness for a\nparticular purpose, or assumes any legal liability for the accuracy,\ncompleteness, or usefulness, of this information."
+attribute,NC_GLOBAL,Northernmost_Northing,double,35.667
+attribute,NC_GLOBAL,sourceUrl,String,(local files)
+attribute,NC_GLOBAL,Southernmost_Northing,double,24.759
+attribute,NC_GLOBAL,summary,String,"Data presented here are discrete bottle samples from the Bermuda Atlantic Time-series Study (BATS) site located 80 km SE of Bermuda (31\u00b040N, 64\u00b010W) in the Sargasso Sea for October 1988 (cruise 10001) through December 2025 (cruise 10434). Measurements were collected from the core monthly BATS cruises and the near-biweekly (depending on ship availability) BATS Bloom cruises during February through April. The sample parameter list has been mostly consistent for the full time-series record and includes: salinity, dissolved oxygen, dissolved inorganic carbon, alkalinity, nutrients (nitrate + nitrite, nitrite, phosphate, silicate), particulate organics (carbon, nitrogen, phosphorous), particulate silicate, total organic carbon and nitrogen, total dissolved phosphorus, bacterial enumeration, and flow cytometry counts of picoplankton. The HPLC derived phytoplankton pigment data which are collected synoptically with many of the above parameters are reported in a separate dataset."
+attribute,NC_GLOBAL,time_coverage_end,String,2025-12-14T08:32:00Z
+attribute,NC_GLOBAL,time_coverage_start,String,1988-10-20T22:30:00Z
+attribute,NC_GLOBAL,title,String,[BATS discrete bottle data] - Discrete bottle samples collected at the Bermuda Atlantic Time-series Study (BATS) site in the Sargasso Sea from October 1988 through December 2025 (Bermuda Atlantic Time-series Study)
+attribute,NC_GLOBAL,Westernmost_Easting,double,-66.169
+variable,time,,double,
+attribute,time,_CoordinateAxisType,String,Time
+attribute,time,actual_range,double,"5.933898E8, 1.76570112E9"
+attribute,time,axis,String,T
+attribute,time,ioos_category,String,Time
+attribute,time,long_name,String,Iso_datetime_utc
+attribute,time,standard_name,String,time
+attribute,time,time_origin,String,01-JAN-1970 00:00:00
+attribute,time,units,String,seconds since 1970-01-01T00:00:00Z
+variable,Bottle_ID,,int,
+attribute,Bottle_ID,actual_range,int,"1000100101, 2043300424"
+attribute,Bottle_ID,long_name,String,Bottle_id
+attribute,Bottle_ID,units,String,unitless
+variable,latitude,,float,
+attribute,latitude,_CoordinateAxisType,String,Lat
+attribute,latitude,actual_range,float,"24.759, 35.667"
+attribute,latitude,axis,String,Y
+attribute,latitude,ioos_category,String,Location
+attribute,latitude,long_name,String,Latitude
+attribute,latitude,standard_name,String,latitude
+attribute,latitude,units,String,degrees_north
+variable,longitude,,float,
+attribute,longitude,_CoordinateAxisType,String,Lon
+attribute,longitude,actual_range,float,"-66.169, -60.447"
+attribute,longitude,axis,String,X
+attribute,longitude,ioos_category,String,Location
+attribute,longitude,long_name,String,Longitude
+attribute,longitude,standard_name,String,longitude
+attribute,longitude,units,String,degrees_east
+variable,Vessel,,String,
+attribute,Vessel,long_name,String,Vessel
+attribute,Vessel,units,String,unitless
+variable,Cruise_num,,int,
+attribute,Cruise_num,actual_range,int,"10001, 30215"
+attribute,Cruise_num,long_name,String,Cruise_num
+attribute,Cruise_num,units,String,unitless
+variable,Cruise_type,,String,
+attribute,Cruise_type,long_name,String,Cruise_type
+attribute,Cruise_type,units,String,unitless
+variable,Cast_num,,int,
+attribute,Cast_num,actual_range,int,"1, 89"
+attribute,Cast_num,long_name,String,Cast_num
+attribute,Cast_num,units,String,unitless
+variable,Bottle_num,,int,
+attribute,Bottle_num,actual_range,int,"1, 24"
+attribute,Bottle_num,long_name,String,Bottle_num
+attribute,Bottle_num,units,String,unitless
+variable,QF_bottle,,int,
+attribute,QF_bottle,actual_range,int,"-3, 2"
+attribute,QF_bottle,long_name,String,Qf_bottle
+attribute,QF_bottle,units,String,unitless
+variable,depth,,float,
+attribute,depth,_CoordinateAxisType,String,Height
+attribute,depth,_CoordinateZisPositive,String,down
+attribute,depth,actual_range,float,"0.1, 4987.3"
+attribute,depth,axis,String,Z
+attribute,depth,ioos_category,String,Location
+attribute,depth,long_name,String,Depth
+attribute,depth,positive,String,down
+attribute,depth,standard_name,String,depth
+attribute,depth,units,String,m
+variable,QF_Depth,,int,
+attribute,QF_Depth,actual_range,int,"2, 9"
+attribute,QF_Depth,long_name,String,Qf_depth
+attribute,QF_Depth,units,String,unitless
+variable,Temperature,,float,
+attribute,Temperature,actual_range,float,"2.176, 32.986"
+attribute,Temperature,long_name,String,Temperature
+attribute,Temperature,units,String,"degrees Celsius ( \u00b0C)"
+variable,QF_Temp,,int,
+attribute,QF_Temp,actual_range,int,"2, 9"
+attribute,QF_Temp,long_name,String,Qf_temp
+attribute,QF_Temp,units,String,unitless
+variable,CTD_Salinity,,float,
+attribute,CTD_Salinity,actual_range,float,"34.866, 37.381"
+attribute,CTD_Salinity,long_name,String,Ctd_salinity
+attribute,CTD_Salinity,units,String,dimensionless
+variable,QF_CTD_Sal,,int,
+attribute,QF_CTD_Sal,actual_range,int,"2, 9"
+attribute,QF_CTD_Sal,long_name,String,Qf_ctd_sal
+attribute,QF_CTD_Sal,units,String,unitless
+variable,Salinity,,float,
+attribute,Salinity,actual_range,float,"34.876, 37.094"
+attribute,Salinity,long_name,String,Salinity
+attribute,Salinity,units,String,dimensionless
+variable,QF_Salinity,,int,
+attribute,QF_Salinity,actual_range,int,"2, 9"
+attribute,QF_Salinity,long_name,String,Qf_salinity
+attribute,QF_Salinity,units,String,unitless
+variable,Sigma_theta,,float,
+attribute,Sigma_theta,actual_range,float,"22.702, 27.915"
+attribute,Sigma_theta,long_name,String,Sigma_theta
+attribute,Sigma_theta,units,String,kilograms per cubic meter (kg/m^3)
+variable,QF_Sigma_theta,,int,
+attribute,QF_Sigma_theta,actual_range,int,"2, 9"
+attribute,QF_Sigma_theta,long_name,String,Qf_sigma_theta
+attribute,QF_Sigma_theta,units,String,unitless
+variable,Oxygen_1,,float,
+attribute,Oxygen_1,actual_range,float,"129.9, 276.5"
+attribute,Oxygen_1,long_name,String,Oxygen_1
+attribute,Oxygen_1,units,String,micromoles per kilogram (umol/kg)
+variable,QF_Oxygen,,int,
+attribute,QF_Oxygen,actual_range,int,"2, 9"
+attribute,QF_Oxygen,long_name,String,Qf_oxygen
+attribute,QF_Oxygen,units,String,unitless
+variable,CO2,,float,
+attribute,CO2,actual_range,float,"2000.5, 2204.6"
+attribute,CO2,long_name,String,Co2
+attribute,CO2,units,String,micromoles per kilogram (umol/kg)
+variable,QF_DIC,,int,
+attribute,QF_DIC,actual_range,int,"2, 9"
+attribute,QF_DIC,long_name,String,Qf_dic
+attribute,QF_DIC,units,String,unitless
+variable,Alkalinity,,float,
+attribute,Alkalinity,actual_range,float,"2300.7, 2446.2"
+attribute,Alkalinity,long_name,String,Alkalinity
+attribute,Alkalinity,units,String,microequivalents
+variable,QF_Alk,,int,
+attribute,QF_Alk,actual_range,int,"2, 9"
+attribute,QF_Alk,long_name,String,Qf_alk
+attribute,QF_Alk,units,String,unitless
+variable,NO3_plus_NO2,,float,
+attribute,NO3_plus_NO2,actual_range,float,"0.0, 28.37"
+attribute,NO3_plus_NO2,long_name,String,No3_plus_no2
+attribute,NO3_plus_NO2,units,String,micromoles per kilogram (umol/kg)
+variable,QF_NO3_NO2,,int,
+attribute,QF_NO3_NO2,actual_range,int,"2, 9"
+attribute,QF_NO3_NO2,long_name,String,Qf_no3_no2
+attribute,QF_NO3_NO2,units,String,unitless
+variable,NO2,,float,
+attribute,NO2,actual_range,float,"0.0, 0.478"
+attribute,NO2,long_name,String,No2
+attribute,NO2,units,String,micromoles per kilogram (umol/kg)
+variable,QF_NO2,,int,
+attribute,QF_NO2,actual_range,int,"2, 9"
+attribute,QF_NO2,long_name,String,Qf_no2
+attribute,QF_NO2,units,String,unitless
+variable,PO4,,float,
+attribute,PO4,actual_range,float,"0.0, 1.93"
+attribute,PO4,long_name,String,Po4
+attribute,PO4,units,String,micromoles per kilogram (umol/kg)
+variable,QF_PO4,,int,
+attribute,QF_PO4,actual_range,int,"2, 9"
+attribute,QF_PO4,long_name,String,Qf_po4
+attribute,QF_PO4,units,String,unitless
+variable,Silicate,,float,
+attribute,Silicate,actual_range,float,"0.0, 50.52"
+attribute,Silicate,long_name,String,Silicate
+attribute,Silicate,units,String,micromoles per kilogram (umol/kg)
+variable,QF_Silicate,,int,
+attribute,QF_Silicate,actual_range,int,"2, 9"
+attribute,QF_Silicate,long_name,String,Qf_silicate
+attribute,QF_Silicate,units,String,unitless
+variable,POC,,float,
+attribute,POC,actual_range,float,"0.0, 135.72"
+attribute,POC,long_name,String,Poc
+attribute,POC,units,String,micrograms per kilogram (ug/kg)
+variable,QF_POC,,int,
+attribute,QF_POC,actual_range,int,"2, 9"
+attribute,QF_POC,long_name,String,Qf_poc
+attribute,QF_POC,units,String,unitless
+variable,PON,,float,
+attribute,PON,actual_range,float,"0.0, 35.77"
+attribute,PON,long_name,String,Pon
+attribute,PON,units,String,micrograms per kilogram (ug/kg)
+variable,QF_PON,,int,
+attribute,QF_PON,actual_range,int,"2, 9"
+attribute,QF_PON,long_name,String,Qf_pon
+attribute,QF_PON,units,String,unitless
+variable,TOC,,float,
+attribute,TOC,actual_range,float,"38.0, 86.2"
+attribute,TOC,long_name,String,Toc
+attribute,TOC,units,String,micromoles per kilogram (umol/kg)
+variable,QF_TOC,,int,
+attribute,QF_TOC,actual_range,int,"2, 9"
+attribute,QF_TOC,long_name,String,Qf_toc
+attribute,QF_TOC,units,String,unitless
+variable,TN,,float,
+attribute,TN,actual_range,float,"1.5, 28.0"
+attribute,TN,long_name,String,Tn
+attribute,TN,units,String,micromoles per kilogram (umol/kg)
+variable,QF_TN,,int,
+attribute,QF_TN,actual_range,int,"2, 9"
+attribute,QF_TN,long_name,String,Qf_tn
+attribute,QF_TN,units,String,unitless
+variable,Bact_Enum,,float,
+attribute,Bact_Enum,actual_range,float,"0.0, 15.0"
+attribute,Bact_Enum,long_name,String,Bact_enum
+attribute,Bact_Enum,units,String,cells times 10^8 per kilogram
+variable,QF_Bact_enum,,int,
+attribute,QF_Bact_enum,actual_range,int,"2, 9"
+attribute,QF_Bact_enum,long_name,String,Qf_bact_enum
+attribute,QF_Bact_enum,units,String,unitless
+variable,POP,,float,
+attribute,POP,actual_range,float,"0.0, 0.065"
+attribute,POP,long_name,String,Pop
+attribute,POP,units,String,micromoles per kilogram (umol/kg)
+variable,QF_POP,,int,
+attribute,QF_POP,actual_range,int,"2, 9"
+attribute,QF_POP,long_name,String,Qf_pop
+attribute,QF_POP,units,String,unitless
+variable,TDP,,float,
+attribute,TDP,actual_range,float,"11.0, 1081.0"
+attribute,TDP,long_name,String,Tdp
+attribute,TDP,units,String,nanomoles per kilogram (nmol/kg)
+variable,QF_TDP,,int,
+attribute,QF_TDP,actual_range,int,"2, 9"
+attribute,QF_TDP,long_name,String,Qf_tdp
+attribute,QF_TDP,units,String,unitless
+variable,SRP,,float,
+attribute,SRP,actual_range,float,"0.0, 500.0"
+attribute,SRP,long_name,String,Srp
+attribute,SRP,units,String,nanomoles per kilogram (nmol/kg)
+variable,QF_LLP_SRP,,int,
+attribute,QF_LLP_SRP,actual_range,int,"2, 9"
+attribute,QF_LLP_SRP,long_name,String,Qf_llp_srp
+attribute,QF_LLP_SRP,units,String,unitless
+variable,Bio_Si,,float,
+attribute,Bio_Si,actual_range,float,"0.0, 630.25"
+attribute,Bio_Si,long_name,String,Bio_si
+attribute,Bio_Si,units,String,micromoles per kilogram (umol/kg)
+variable,QF_bio_Si,,int,
+attribute,QF_bio_Si,actual_range,int,"2, 9"
+attribute,QF_bio_Si,long_name,String,Qf_bio_si
+attribute,QF_bio_Si,units,String,unitless
+variable,Litho_Si,,float,
+attribute,Litho_Si,actual_range,float,"0.0, 56.19"
+attribute,Litho_Si,long_name,String,Litho_si
+attribute,Litho_Si,units,String,micromoles per kilogram (umol/kg)
+variable,QF_litho_Si,,int,
+attribute,QF_litho_Si,actual_range,int,"2, 9"
+attribute,QF_litho_Si,long_name,String,Qf_litho_si
+attribute,QF_litho_Si,units,String,unitless
+variable,Prochlorococcus,,float,
+attribute,Prochlorococcus,actual_range,float,"0.0, 292753.0"
+attribute,Prochlorococcus,long_name,String,Prochlorococcus
+attribute,Prochlorococcus,units,String,cells per milliliter (cells/mL)
+variable,QF_Prochloro,,int,
+attribute,QF_Prochloro,actual_range,int,"2, 9"
+attribute,QF_Prochloro,long_name,String,Qf_prochloro
+attribute,QF_Prochloro,units,String,unitless
+variable,Synechococcus,,float,
+attribute,Synechococcus,actual_range,float,"0.0, 160285.0"
+attribute,Synechococcus,long_name,String,Synechococcus
+attribute,Synechococcus,units,String,cells per milliliter (cells/mL)
+variable,QF_Synecho,,int,
+attribute,QF_Synecho,actual_range,int,"2, 9"
+attribute,QF_Synecho,long_name,String,Qf_synecho
+attribute,QF_Synecho,units,String,unitless
+variable,Picoeukaryotes,,float,
+attribute,Picoeukaryotes,actual_range,float,"0.0, 22513.0"
+attribute,Picoeukaryotes,long_name,String,Picoeukaryotes
+attribute,Picoeukaryotes,units,String,cells per milliliter (cells/mL)
+variable,QF_Picoeuk,,int,
+attribute,QF_Picoeuk,actual_range,int,"2, 9"
+attribute,QF_Picoeuk,long_name,String,Qf_picoeuk
+attribute,QF_Picoeuk,units,String,unitless
+variable,Nanoeukaryotes,,float,
+attribute,Nanoeukaryotes,actual_range,float,"0.0, 3829.0"
+attribute,Nanoeukaryotes,long_name,String,Nanoeukaryotes
+attribute,Nanoeukaryotes,units,String,cells per milliliter (cells/mL)
+variable,QF_Nanoeuk,,int,
+attribute,QF_Nanoeuk,actual_range,int,"2, 9"
+attribute,QF_Nanoeuk,long_name,String,Qf_nanoeuk
+attribute,QF_Nanoeuk,units,String,unitless
+variable,yyyymmdd,,int,
+attribute,yyyymmdd,actual_range,int,"19881020, 20251214"
+attribute,yyyymmdd,long_name,String,Yyyymmdd
+attribute,yyyymmdd,units,String,unitless
+variable,time_unitless,,int,
+attribute,time_unitless,actual_range,int,"0, 2359"
+attribute,time_unitless,long_name,String,Time
+attribute,time_unitless,units,String,unitless
+variable,decimal_year,,float,
+attribute,decimal_year,actual_range,float,"1988.803, 2025.952"
+attribute,decimal_year,long_name,String,Decimal_year
+attribute,decimal_year,units,String,unitless
