@@ -98,14 +98,17 @@ def test_057_verification_is_one_short_read_only_query():
     raw = VERIFY.read_text(encoding="utf-8")
     sql = _sql(VERIFY).strip()
     assert sql.count(";") == 1 and sql.endswith(";")
-    assert len(raw.splitlines()) <= 16
+    # Linhas curtas: colar no SQL Editor nao pode cortar no meio da linha (ocorreu em 14/12).
+    assert len(raw.splitlines()) <= 60
+    assert max(len(line) for line in raw.splitlines()) <= 72
     assert sql.count("union all") == 7  # 8 checagens
-    for check in ("'tabelas'", "'rls_ligado'", "'policies'", "'grants_anon_auth'", "'service_role_por_tabela'",
+    for check in ("'tabelas'", "'rls_ligado'", "'policies'", "'grants_anon_auth'", "'service_role'",
                   "'funcoes_sem_execute'", "'sequencia_fechada'", "'triggers'"):
         assert check in sql
     assert "checagem" in sql and "resultado" in sql and "esperado" in sql and " ok" in sql
-    expected = "climate_amoc_monthly:insert,select,update climate_atlantic_revisions:insert climate_atlantic_sst_monthly:insert,select,update"
-    assert sql.count(expected) == 2
+    for part in ("'climate_amoc_monthly:insert,select,update'", "' climate_atlantic_revisions:insert'",
+                 "' climate_atlantic_sst_monthly:insert,select,update'"):
+        assert sql.count(part) == 1, part
     assert not raw.lstrip().startswith("+") and "\n+" not in raw
     for word in ("insert", "update", "delete", "drop", "alter", "create", "grant", "revoke", "truncate"):
         assert not re.search(rf"^\s*{word}\b", sql, flags=re.M), word
