@@ -1,0 +1,69 @@
+name: Climate ocean acidification monthly (HOT + BATS + Mauna Loa)
+
+# HOT ALOHA: produto de superficie republicado sem calendario (ultimo: "Last updated 1 January 2026", dados ate
+# 20/12/2024). BATS: BCO-DMO 3782 lanca versoes novas (v10 em 24/07/2026, dados ate 13/12/2025). As estacoes
+# tem atraso de 1-2 anos: a serie e historica e o site avisa isso. Mauna Loa: mensal (NOAA GML).
+# Execucao mensal idempotente: sem dado novo, nenhuma linha muda. Revisoes ficam em
+# public.climate_acidification_revisions (trigger). O canario do HOT bloqueia HOT e BATS se o PyCO2SYS deixar
+# de reproduzir o pH/pCO2 publicados.
+on:
+  schedule:
+    # Dia 16 de cada mes (11:11 em Brasilia).
+    - cron: "11 14 16 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar e calcular sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      accept_rebase:
+        description: "Aceitar mudanca do historico antigo (nova versao do BATS/reprocessamento do HOT) - so apos revisao humana"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-acidification-monthly
+  cancel-in-progress: false
+
+jobs:
+  acidification-monthly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo do MERRA-2, ENSO e OHC).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest ocean acidification
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ACCEPT_REBASE: ${{ inputs.accept_rebase }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal, nunca accept_rebase.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            if [ "${INPUT_ACCEPT_REBASE:-false}" = "true" ]; then
+              args+=(--accept-rebase)
+            fi
+          fi
+          .venv/bin/python -m sentinela.cli.climate_acidification_monthly "${args[@]}"

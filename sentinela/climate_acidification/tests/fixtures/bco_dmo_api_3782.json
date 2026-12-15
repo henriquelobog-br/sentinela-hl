@@ -1,0 +1,42 @@
+{
+ "@id": "http://lod.bco-dmo.org/id/dataset/3782#graph",
+ "@graph": [
+  {
+   "http://lod.bco-dmo.org/id/dataset/3782": {
+    "http://purl.org/dc/terms/identifier": [
+     {
+      "@value": "3782",
+      "@type": "xsd:int"
+     }
+    ],
+    "http://purl.org/dc/terms/title": [
+     {
+      "@value": "BATS discrete bottle data"
+     }
+    ],
+    "http://ocean-data.org/schema/identifier": [
+     {
+      "@id": "urn:bcodmo:osprey:v2:node:identifier:3782"
+     }
+    ],
+    "http://purl.org/dc/terms/rights": [
+     {
+      "@id": "https://creativecommons.org/licenses/by/4.0/"
+     }
+    ],
+    "http://ocean-data.org/schema/versionLabel": [
+     {
+      "@value": "10",
+      "@type": "xsd:string"
+     }
+    ],
+    "http://purl.org/dc/terms/issued": [
+     {
+      "@value": "2026-07-24",
+      "@type": "xsd:date"
+     }
+    ]
+   }
+  }
+ ]
+}
