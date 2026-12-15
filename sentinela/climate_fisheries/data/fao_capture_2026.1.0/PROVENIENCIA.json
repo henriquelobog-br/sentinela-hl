@@ -1,0 +1,22 @@
+{
+  "dataset": "FAO FishStat - Global capture production (Capture_Quantity.csv)",
+  "release": "2026.1.0",
+  "zip_url": "https://www.fao.org/fishery/static/Data/Capture_2026.1.0.zip",
+  "zip_size_bytes": 5762079,
+  "zip_sha256": "f2f87586fedbd571d717bcd790b97bd36064cebda4eabac4a00fdd6d3b96f6e4",
+  "downloaded_at": "2026-12-15",
+  "license": "CC-BY-4.0",
+  "terms_url": "https://www.fao.org/contact-us/terms/db-terms-of-use/en",
+  "attribution": "FAO. 2026. FishStat: Global capture production 1950-2024. Accessed on 15 December 2026. https://www.fao.org/fishery/static/Data/Capture_2026.1.0.zip Licence: CC-BY-4.0.",
+  "filter": "MEASURE=Q_tlw; Yearbook_Group_En='Aquatic animals (Fish, crustaceans and molluscs, etc.)'; AREA.CODE in 18,21,27,31,34,37,41,47,48,51,57,58,61,67,71,77,81,87,88",
+  "columns": "catch_t = soma de VALUE (toneladas, peso vivo); imputed_t = parte com STATUS 'I' (imputado pela FAO); estimated_t = parte com STATUS 'E' (estimado pelo pais)",
+  "years": [
+    1950,
+    2024
+  ],
+  "country_year": 2024,
+  "files": {
+    "marine_area_year.csv": "690e52e565fc65e596dbe8a1271e08d5ab8071a732febb0758afe487743b6a33",
+    "marine_country_latest.csv": "4b053c1149ff6be3e0910206ba9f648e38659523ebae220c2aa8c65fc1462018"
+  }
+}

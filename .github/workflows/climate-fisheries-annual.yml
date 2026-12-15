@@ -1,0 +1,72 @@
+name: Climate fisheries annual (FAO global marine capture)
+
+# Captura marinha mundial (FAO FishStat, Global capture production; CC BY 4.0 + termos da FAO), animais
+# aquaticos nas 19 areas marinhas (18-88), por oceano; top 10 paises do ultimo ano; estado dos estoques
+# transcrito da SOFIA (sentinela/climate_fisheries/data/fao_stock_status.csv, revisado por PR).
+# Fonte padrao: agregado versionado da edicao fixada (sentinela/climate_fisheries/data/fao_capture_*/,
+# conferido por sha256). fao.org fica atras do Cloudflare: se responder 403 aos runners, o log diz
+# "fao_ao_vivo: indisponivel (HTTP 403)" e a execucao segue com a copia versionada.
+# A FAO publica 1 edicao por ano em data irregular (30/03/2026; 04/09/2025): a execucao mensal de marco a
+# outubro e idempotente (sem edicao nova, nenhuma linha muda). Revisao grande de valor ja gravado bloqueia
+# a gravacao ate um disparo manual com accept_rebase (so apos revisao humana).
+on:
+  schedule:
+    # Dia 5 de marco a outubro, 10:23 em Brasilia.
+    - cron: "23 13 5 3-10 *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      accept_rebase:
+        description: "Aceitar revisao grande de valores ja gravados (edicao nova da FAO) - so apos revisao humana"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-fisheries-annual
+  cancel-in-progress: false
+
+jobs:
+  fisheries-annual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo das outras fases de clima).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest FAO global marine capture (annual)
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ACCEPT_REBASE: ${{ inputs.accept_rebase }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal, nunca accept_rebase.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            if [ "${INPUT_ACCEPT_REBASE:-false}" = "true" ]; then
+              args+=(--accept-rebase)
+            fi
+          fi
+          .venv/bin/python -m sentinela.cli.climate_fisheries_annual "${args[@]}"
