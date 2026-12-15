@@ -1,7 +1,9 @@
 name: Climate hypoxia annual (Gulf of Mexico dead zone)
 
 # Zona hipoxica do Golfo do Mexico (plataforma LA-TX; area de fundo com O2 < 2 mg/L, cruzeiro de julho LUMCON/LSU).
-# 1985-2014: arquivo CC0 do GRIIDC (doi 10.7266/N7GF0RKZ), baixado pela API publica. 2015+: comunicados NOAA
+# 1985-2014: arquivo CC0 do GRIIDC (doi 10.7266/N7GF0RKZ), copia versionada em
+# sentinela/climate_hypoxia/data/griidc_R4.x264.000-0032/ e conferida por sha256 (o Cloudflare do GRIIDC
+# responde HTTP 403 aos runners; a consulta ao vivo e so uma checagem opcional). 2015+: comunicados NOAA
 # (dominio publico) transcritos em sentinela/climate_hypoxia/data/gulf_noaa_releases.csv e revisados por PR.
 # Dado ANUAL: a NOAA anuncia no inicio de agosto; a execucao agendada roda 1x por ano, em 15/09, e e idempotente
 # (sem dado novo, nenhuma linha muda). Revisoes de valor ficam em public.climate_hypoxia_revisions (trigger da 058).

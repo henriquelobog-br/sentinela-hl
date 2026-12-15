@@ -3,13 +3,19 @@
 Exemplos:
   python -m sentinela.cli.climate_hypoxia_annual --dry-run
   python -m sentinela.cli.climate_hypoxia_annual
+  python -m sentinela.cli.climate_hypoxia_annual --offline         # nao consulta o GRIIDC ao vivo
   python -m sentinela.cli.climate_hypoxia_annual --accept-rebase   # so em disparo manual, apos revisao humana
 
 Ambiente (somente server-side / GitHub Actions; nunca impressos): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
 --dry-run nunca grava; se a chave existir, apenas LE o que esta gravado para testar a trava.
-Tudo ou nada: se o GRIIDC ou o CSV curado falharem no contrato, nada e gravado e a execucao sai com 1.
-1985-2014 vem do arquivo CC0 do GRIIDC (baixado); 2015+ vem de sentinela/climate_hypoxia/data/gulf_noaa_releases.csv
-(transcricao revisada por PR dos comunicados NOAA, dominio publico). 1989 e 2016 ficam sem linha.
+Tudo ou nada: se a copia versionada do GRIIDC ou o CSV curado falharem no contrato, nada e gravado e a
+execucao sai com 1.
+1985-2014 vem da copia versionada do arquivo CC0 do GRIIDC
+(sentinela/climate_hypoxia/data/griidc_R4.x264.000-0032/, conferida por sha256). O GRIIDC ao vivo e so uma
+checagem opcional: o Cloudflare responde HTTP 403 aos runners do GitHub Actions, e isso nao falha a execucao.
+Uma diferenca ao vivo vira aviso para revisao humana e nunca troca os dados.
+2015+ vem de sentinela/climate_hypoxia/data/gulf_noaa_releases.csv (transcricao revisada por PR dos
+comunicados NOAA, dominio publico); as paginas da NOAA nunca sao baixadas. 1989 e 2016 ficam sem linha.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -27,6 +34,7 @@ from sentinela.climate_hypoxia.parse import HypoxiaContractError, parse_file_lis
 from sentinela.climate_hypoxia.pipeline import build_griidc, build_noaa, freshness, guard, merge
 from sentinela.climate_hypoxia.sources import GRIIDC_FILE_LIST_URL, GRIIDC_KNOWN_FILE_ID, SYSTEM_KEY, griidc_download_url
 from sentinela.climate_hypoxia.store import HypoxiaStoreError, SupabaseHypoxiaStore
+from sentinela.climate_hypoxia.vendored import load_vendored
 
 EXIT_OK, EXIT_DATA, EXIT_CONFIG = 0, 1, 2
 DATA_ERRORS = (HypoxiaFetchError, HypoxiaContractError, ValueError)
@@ -46,6 +54,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="valida sem gravar no Supabase")
     p.add_argument("--accept-rebase", action="store_true",
                    help="aceita mudanca de area ja gravada (arquivo novo do GRIIDC/correcao NOAA); so em disparo manual")
+    p.add_argument("--offline", action="store_true",
+                   help="nao faz a checagem opcional do GRIIDC ao vivo (usa so a copia versionada)")
     return p
 
 
@@ -57,6 +67,39 @@ def _summary(rows: list[dict[str, Any]]) -> str:
             f"noaa={sum(r['source_kind'] == 'NOAA_RELEASE' for r in rows)}")
 
 
+def check_live_griidc(fetcher: Any, vendored_sha: str, log: Callable[[str], None]) -> None:
+    """Checagem opcional: compara o sha256 do GRIIDC ao vivo com o da copia versionada. Nunca muda dados.
+
+    Qualquer falha (HTTP 403 do Cloudflare, rede, lista fora do contrato) vira
+    "griidc_ao_vivo: indisponivel (...)" e a execucao segue com a copia versionada.
+    """
+    try:
+        listing = fetcher.fetch(GRIIDC_FILE_LIST_URL)
+        file_id = parse_file_list(listing.body)
+        live = fetcher.fetch(griidc_download_url(file_id))
+    except DATA_ERRORS as exc:
+        msg = str(exc)
+        m = re.search(r"HTTP (\d{3})", msg)
+        if m:
+            why = f"HTTP {m.group(1)}"
+        elif "falha de rede" in msg:
+            why = "falha de rede"
+        else:
+            why = "resposta fora do contrato"
+        log(f"griidc_ao_vivo: indisponivel ({why}); seguindo com a copia versionada")
+        return
+    except Exception as exc:  # checagem opcional nunca derruba a execucao
+        log(f"griidc_ao_vivo: indisponivel ({type(exc).__name__}); seguindo com a copia versionada")
+        return
+    if file_id != GRIIDC_KNOWN_FILE_ID:
+        log(f"aviso GRIIDC fileId mudou: {GRIIDC_KNOWN_FILE_ID} -> {file_id}")
+    if live.sha256 == vendored_sha:
+        log(f"griidc_ao_vivo: igual sha256={live.sha256[:12]}")
+    else:
+        log(f"griidc_ao_vivo: diferente sha256={live.sha256[:12]} versionado={vendored_sha[:12]} "
+            "(aviso: revisar o arquivo do GRIIDC por PR; os dados continuam vindo da copia versionada)")
+
+
 def main(
     argv: Optional[list[str]] = None,
     *,
@@ -64,6 +107,8 @@ def main(
     fetcher: Optional[object] = None,
     store_factory: Optional[Callable[[str, str], object]] = None,
     noaa_csv: Optional[Path] = None,
+    vendored_xlsx: Optional[Path] = None,
+    vendored_provenance: Optional[Path] = None,
     today: Optional[date] = None,
     out=None,
 ) -> int:
@@ -88,26 +133,29 @@ def main(
             log(f"dry_run sem leitura do banco: {exc}")
             store = None
 
-    fetcher = fetcher or HypoxiaFetcher()
     try:
-        listing = fetcher.fetch(GRIIDC_FILE_LIST_URL)
-        file_id = parse_file_list(listing.body)
-        if file_id != GRIIDC_KNOWN_FILE_ID:
-            log(f"aviso GRIIDC fileId mudou: {GRIIDC_KNOWN_FILE_ID} -> {file_id} (a trava compara os valores)")
-        xlsx = fetcher.fetch(griidc_download_url(file_id))
-        griidc_rows = parse_griidc_xlsx(xlsx.body)
-        log(f"fonte GRIIDC fileId={file_id} sha256={xlsx.sha256[:12]} anos={griidc_rows[0].year}-{griidc_rows[-1].year} n={len(griidc_rows)}")
+        vendored = load_vendored(vendored_xlsx, vendored_provenance)
+        griidc_rows = parse_griidc_xlsx(vendored.body)
+        log(f"fonte GRIIDC_VERSIONADO sha256={vendored.sha256[:12]} bytes={vendored.size} "
+            f"anos={griidc_rows[0].year}-{griidc_rows[-1].year} n={len(griidc_rows)}")
         raw_csv = (noaa_csv or NOAA_CSV).read_bytes()
         csv_sha = hashlib.sha256(raw_csv).hexdigest()
         noaa_rows = parse_noaa_csv(raw_csv.decode("utf-8"), today=today)
         log(f"fonte NOAA_CSV sha256={csv_sha[:12]} anos={noaa_rows[0].year}-{noaa_rows[-1].year} n={len(noaa_rows)}")
-        records = merge(build_griidc(griidc_rows, xlsx.sha256), build_noaa(noaa_rows, csv_sha))
+        # source_sha256 do GRIIDC = hash do arquivo lido (a copia versionada), igual ao desenho anterior.
+        records = merge(build_griidc(griidc_rows, vendored.sha256), build_noaa(noaa_rows, csv_sha))
     except DATA_ERRORS as exc:
         log(f"erro_dados {exc}")
         return EXIT_DATA
     except OSError as exc:
-        log(f"erro_dados CSV NOAA ilegivel ({type(exc).__name__})")
+        log(f"erro_dados arquivo de dados ilegivel ({type(exc).__name__})")
         return EXIT_DATA
+
+    if args.offline:
+        log("griidc_ao_vivo: desligado (--offline); usando a copia versionada")
+    else:
+        check_live_griidc(fetcher or HypoxiaFetcher(), vendored.sha256, log)
+
     log(_summary(records))
     for warning in freshness(records, today):
         log(f"aviso {warning}")
