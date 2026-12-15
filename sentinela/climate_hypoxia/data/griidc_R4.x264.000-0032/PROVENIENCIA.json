@@ -1,0 +1,15 @@
+{
+  "dataset": "GRIIDC R4.x264.000:0032 - Bottom-water area of Louisiana-Texas continental shelf hypoxia 1985-2014",
+  "doi": "10.7266/N7GF0RKZ",
+  "license": "CC0-1.0",
+  "dataset_url": "https://data.griidc.org/data/R4.x264.000:0032",
+  "file_list_url": "https://data.griidc.org/api/files_dataset_submission/18944",
+  "download_url": "https://data.griidc.org/api/file/download/908311",
+  "file_id": 908311,
+  "original_filename": "R4.x264.000-0032_O2 area.xlsx",
+  "downloaded_at": "2026-12-15",
+  "downloaded_from": "box, fora do GitHub Actions (o Cloudflare do GRIIDC responde 403 aos runners)",
+  "size_bytes": 13465,
+  "sha256": "688ff4fc9d8f945e48bc00f373d5ca74e9e1f20c2b131c617e367e5a1e7e424b",
+  "note": "Identico a fixture de testes; baixado de novo em 15/12/2026 10:03 BRT. O pipeline confere sha256 e tamanho."
+}

@@ -5,7 +5,9 @@ de meio de verao (LUMCON/LSU, N. Rabalais e R. E. Turner).
 
 - 1985-2014: GRIIDC R4.x264.000:0032 "Bottom-water area of Louisiana-Texas continental shelf hypoxia
   1985-2014", doi 10.7266/N7GF0RKZ, licenca CC0 (conferida em 15/12/2026 no JSON-LD da pagina). Arquivo
-  "R4.x264.000-0032_O2 area.xlsx" (km2), baixado pela API publica do GRIIDC (sem login).
+  "R4.x264.000-0032_O2 area.xlsx" (km2). Desde 15/12/2026 o pipeline le a copia versionada no
+  repositorio (o Cloudflare do GRIIDC responde HTTP 403 aos runners); a API publica so e consultada
+  como checagem opcional.
 - 2015 em diante: comunicados de imprensa da NOAA (obra do governo dos EUA; "Most of NOAA's information is
   in the public domain", https://oceanservice.noaa.gov/about/faq.html). O valor e transcrito a mao em
   data/gulf_noaa_releases.csv (uma linha por ano, com URL e trecho literal); noaa.gov recusa clientes
@@ -30,6 +32,9 @@ GRIIDC_DOI = "10.7266/N7GF0RKZ"
 GRIIDC_LICENSE = "CC0-1.0"
 GRIIDC_FIRST_YEAR = 1985
 GRIIDC_LAST_YEAR = 2014
+# Copia versionada (data/griidc_R4.x264.000-0032/), baixada em 15/12/2026; igual a fixture dos testes.
+GRIIDC_VENDORED_SHA256 = "688ff4fc9d8f945e48bc00f373d5ca74e9e1f20c2b131c617e367e5a1e7e424b"
+GRIIDC_VENDORED_SIZE = 13465
 
 NOAA_LICENSE = "US-Gov-PD"
 NOAA_FIRST_YEAR = 2015
