@@ -1,0 +1,69 @@
+name: Climate Atlantic monthly (AMOC RAPID 26.5N + TNA/TSA)
+
+# RAPID-MOCHA-WBTS 26,5N: serie versionada (v2024-2, dados 04/2004-11/2024, DOI 10.5285/5c39bf4e-...). Versao nova
+# chega ~1x/ano e recalcula a serie inteira: a trava bloqueia mudancas grandes ate revisao humana (accept_rebase).
+# TNA/TSA (NOAA PSL, HadISST1.1, anomalia vs 1991-2020): mensais; o canario do periodo-base bloqueia TNA e TSA se o
+# rodape ou a media 1991-2020 mudarem. Execucao mensal idempotente: sem dado novo, nenhuma linha muda. Revisoes de
+# valor ficam em public.climate_atlantic_revisions (triggers da 057). netCDF: netcdf4 1.7.4 ja travado no uv.lock
+# (wheel manylinux abi3 com HDF5/netCDF-C embutidos; o MERRA-2 usa o mesmo), sem pacote de sistema.
+on:
+  schedule:
+    # Dia 18 de cada mes (11:29 em Brasilia).
+    - cron: "29 14 18 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validar sem gravar no Supabase"
+        required: false
+        default: true
+        type: boolean
+      accept_rebase:
+        description: "Aceitar mudanca do historico antigo (versao nova do RAPID/troca no PSL) - so apos revisao humana"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinela-climate-atlantic-monthly
+  cancel-in-progress: false
+
+jobs:
+  atlantic-monthly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+      # Reaproveita o secret de service_role ja existente no repo (mesmo do MERRA-2, ENSO, OHC e acidificacao).
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Check out the operational source
+        uses: actions/checkout@v6
+
+      - name: Install the locked Python environment
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet uv==0.11.26
+          uv sync --frozen --no-dev
+
+      - name: Ingest Atlantic (AMOC + TNA/TSA)
+        shell: bash
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ACCEPT_REBASE: ${{ inputs.accept_rebase }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          # Agendado: sempre gravacao normal, nunca accept_rebase.
+          if [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            if [ "${INPUT_DRY_RUN:-true}" = "true" ]; then
+              args+=(--dry-run)
+            fi
+            if [ "${INPUT_ACCEPT_REBASE:-false}" = "true" ]; then
+              args+=(--accept-rebase)
+            fi
+          fi
+          .venv/bin/python -m sentinela.cli.climate_atlantic_monthly "${args[@]}"
