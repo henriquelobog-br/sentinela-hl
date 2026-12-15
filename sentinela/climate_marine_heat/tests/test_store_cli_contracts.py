@@ -331,3 +331,48 @@ def test_workflows_contract():
     btext = (ROOT / ".github/workflows/climate-marine-heat-backfill.yml").read_text()
     assert "--deadline-minutes 330" in btext and "VITE_" not in btext
     assert gz  # fixture helper importado (uso no modulo de parse)
+
+
+def _flaky_fetcher(failures: list[Exception]):
+    calls: list[str] = []
+    waits: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if failures:
+            raise failures.pop(0)
+        return httpx.Response(200, content=b"ok")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False)
+    return MarineHeatFetcher(client=client, sleep=waits.append), calls, waits
+
+
+def test_fetch_retries_remote_protocol_error_then_succeeds():
+    url = crw_daily_url("dhw", date(2026, 12, 13))
+    fetcher, calls, waits = _flaky_fetcher(
+        [httpx.RemoteProtocolError("server disconnected"), httpx.ConnectError("reset")]
+    )
+    assert fetcher.fetch(url).body == b"ok"
+    assert len(calls) == 3 and waits == [5.0, 15.0]
+
+
+def test_fetch_gives_up_after_three_transport_failures():
+    url = crw_daily_url("dhw", date(2026, 12, 13))
+    fetcher, calls, waits = _flaky_fetcher([httpx.RemoteProtocolError("x") for _ in range(3)])
+    with pytest.raises(MarineHeatFetchError, match="RemoteProtocolError"):
+        fetcher.fetch(url)
+    assert len(calls) == 3 and waits == [5.0, 15.0]
+
+
+def test_fetch_does_not_retry_http_errors():
+    url = crw_daily_url("dhw", date(2026, 12, 13))
+    hits: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(1)
+        return httpx.Response(503)
+
+    fetcher = MarineHeatFetcher(client=httpx.Client(transport=httpx.MockTransport(handler)), sleep=lambda s: None)
+    with pytest.raises(MarineHeatFetchError, match="HTTP 503"):
+        fetcher.fetch(url)
+    assert len(hits) == 1
