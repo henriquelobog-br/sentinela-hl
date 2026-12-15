@@ -253,7 +253,8 @@ def _sql(path: Path) -> str:
 
 def test_migration_053_security_contract():
     numbers = sorted(int(p.name[:3]) for p in (ROOT / "supabase/migrations").glob("[0-9][0-9][0-9]_*.sql"))
-    assert numbers[-1] == 53 and 52 in numbers
+    # 054+ sao migracoes posteriores de correcao de grants; a 053 so precisa existir logo apos a 052.
+    assert 53 in numbers and numbers.index(53) == numbers.index(52) + 1
     sql = _sql(MIGRATION).lower()
     tables = re.findall(r"create table if not exists public\.(\w+)", sql)
     assert len(tables) == 8 and set(tables) == set(CONFLICTS)
