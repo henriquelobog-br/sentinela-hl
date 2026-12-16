@@ -65,3 +65,19 @@ disparo manual com `dry_run` (padrao true) e `accept_rebase` (padrao false; o ag
 Migracao `supabase/migrations/059_climate_fisheries.sql`; verificacao `docs/pesca/059_verificacao.sql`
 (8 linhas, todas `ok = true`). RLS ligado, zero policies, REVOKE ALL de public/anon/authenticated/service_role,
 grants minimos so ao service_role (10).
+
+## Mapa por area (060)
+Tabela `public.climate_fisheries_capture_area_annual`: captura marinha anual por area principal de pesca da FAO
+(19 areas, 18-88), mesmo recorte e proveniencia da 059, para o mapa com seletor de ano no site.
+- Area sem registro num ano **nao tem linha** (ausente, nunca zero): 18 comeca em 1956, 48 em 1966, 58 e 88 em 1970.
+  Edicao 2026.1.0: 1.363 linhas.
+- Antes de gravar, o pipeline confere ano a ano: soma das 19 areas == linha WORLD (tolerancia 1 t); se nao bater,
+  nada e gravado.
+- Mesma trava de revisao da serie por oceano (> 2% **e** > 10 mil t bloqueia sem `accept_rebase`); o trigger grava
+  as revisoes em `climate_fisheries_capture_revisions` com `series_key = 'AREA_<codigo>'`.
+- Mesmo workflow (`climate-fisheries-annual.yml`); o log do dry run mostra `areas n=19 linhas=...`, uma linha
+  `area <codigo> n=... <primeiro>-><ultimo> ultimo=... Mt` por area e `trava_areas ...`.
+- Migracao `supabase/migrations/060_climate_fisheries_areas.sql` (rodar **antes** do merge desta fase: sem a tabela,
+  a leitura da trava falha e a execucao sai com 1, sem gravar nada); verificacao `docs/pesca/060_verificacao.sql`
+  (8 linhas, todas `ok = true`). RLS ligado, zero policies, REVOKE ALL de public/anon/authenticated/service_role,
+  grants so ao service_role (select, insert, update); funcao do trigger sem EXECUTE para ninguem.

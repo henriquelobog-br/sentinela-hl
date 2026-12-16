@@ -14,9 +14,11 @@ import pytest
 
 from sentinela.cli import climate_fisheries_annual as cli
 from sentinela.climate_fisheries.fetch import FaoFetcher, Fetched, FisheriesFetchError, check_url
-from sentinela.climate_fisheries.parse import Aggregate, aggregate_zip
+from sentinela.climate_fisheries.parse import Aggregate, AreaRow, FisheriesContractError, aggregate_zip
 from sentinela.climate_fisheries.pipeline import (
+    AREA_KEY,
     build_annual,
+    build_area,
     build_top,
     expected_last_year,
     freshness,
@@ -49,13 +51,17 @@ class FakeFetcher:
 
 
 class FakeStore:
-    def __init__(self, existing=None, fail: bool = False) -> None:
+    def __init__(self, existing=None, fail: bool = False, existing_area=None) -> None:
         self.existing = existing or {}
+        self.existing_area_rows = existing_area or {}
         self.written: dict[str, list[dict]] = {}
         self.fail = fail
 
     def existing_annual(self):
         return dict(self.existing)
+
+    def existing_area(self):
+        return dict(self.existing_area_rows)
 
     def upsert(self, table, records):
         if self.fail:
@@ -202,7 +208,11 @@ def test_cli_dry_run_offline_without_key():
     assert "fao_ao_vivo: desligado" in out
     assert "serie WORLD n=75 1950->2024 primeiro=16.80 Mt pico=1996:86.36 Mt ultimo=79.62 Mt" in out
     assert "top 1.CHN 11.78 Mt (14.8%)" in out
-    assert "dry_run anual=434 top=10 estoques=6 (nada gravado)" in out
+    assert "dry_run anual=434 areas=1363 top=10 estoques=6 (nada gravado)" in out
+    assert "areas n=19 linhas=1363" in out
+    assert "area 18 n=69 1956->2024" in out
+    assert "area 61 n=75 1950->2024 ultimo=18.70 Mt" in out
+    assert "trava_areas novos=1363 revisados=0 grandes=0" in out
 
 
 def test_cli_live_403_falls_back_and_writes():
@@ -211,9 +221,9 @@ def test_cli_live_403_falls_back_and_writes():
     code, out = _run([], env=ENV, fetcher=f, store_factory=lambda u, k: store)
     assert code == 0, out
     assert "fao_ao_vivo: indisponivel (HTTP 403)" in out
-    assert "upsert_ok anual=434 top=10 estoques=6" in out
-    assert set(store.written) == {"climate_fisheries_capture_annual", "climate_fisheries_top_countries",
-                                  "climate_fisheries_stock_status"}
+    assert "upsert_ok anual=434 areas=1363 top=10 estoques=6" in out
+    assert set(store.written) == {"climate_fisheries_capture_annual", "climate_fisheries_capture_area_annual",
+                                  "climate_fisheries_top_countries", "climate_fisheries_stock_status"}
     assert KEY not in out
 
 
@@ -320,3 +330,72 @@ def test_workflow_contract():
     assert "python -m sentinela.cli.climate_fisheries_annual" in wf
     for forbidden in ("pull_request_target", "write-all", "contents: write", "VITE_"):
         assert forbidden not in wf
+
+
+# --- por area (060) ---------------------------------------------------------------------------------
+
+def test_area_rows_sum_to_world_and_absent_before_first_year():
+    v = load_vendored()
+    annual = build_annual(v.aggregate, v.release, v.zip_sha256)
+    area = build_area(v.aggregate, annual, v.release, v.zip_sha256)
+    assert len(area) == 1363 and len({r["fao_area"] for r in area}) == 19
+    first = {}
+    for r in area:
+        first.setdefault(r["fao_area"], r["obs_year"])
+    assert (first["18"], first["48"], first["58"], first["88"]) == (1956, 1966, 1970, 1970)
+    assert not any(r["fao_area"] == "48" and r["obs_year"] < 1966 for r in area)  # ausente, nunca zero
+    v2024 = {r["fao_area"]: r["catch_t"] for r in area if r["obs_year"] == 2024}
+    assert round(v2024["61"] / 1e6, 3) == 18.696 and round(v2024["71"] / 1e6, 3) == 14.067
+    assert all(r["source_license"] == "CC-BY-4.0" and r["source_url"] == release_url("2026.1.0") for r in area)
+
+
+def test_area_sum_mismatch_or_unknown_area_fails():
+    v = load_vendored()
+    annual = build_annual(v.aggregate, v.release, v.zip_sha256)
+    bad = [dict(r) for r in annual]
+    for r in bad:
+        if r["series_key"] == WORLD and r["obs_year"] == 2000:
+            r["catch_t"] += 5.0
+    with pytest.raises(FisheriesContractError, match="areas x WORLD 2000"):
+        build_area(v.aggregate, bad, v.release, v.zip_sha256)
+    weird = Aggregate(v.aggregate.areas + (AreaRow(2000, "98", 1.0, 0.0, 0.0),), v.aggregate.countries)
+    with pytest.raises(FisheriesContractError, match="fora das 19"):
+        build_area(weird, annual, v.release, v.zip_sha256)
+
+
+def test_guard_by_area_key():
+    recs = [{"fao_area": "61", "obs_year": 2020, "catch_t": 1_030_000.0}]
+    rep = guard(recs, {("61", 2020): 1_000_000.0}, accept_rebase=False, key=AREA_KEY)
+    assert rep.large == 1 and rep.errors
+    assert not guard(recs, {("61", 2020): 1_000_000.0}, accept_rebase=True, key=AREA_KEY).errors
+    rep = guard(recs, {("61", 2019): 1.0}, accept_rebase=True, key=AREA_KEY)
+    assert any("sumiu" in e for e in rep.errors)
+
+
+def test_cli_blocks_large_area_revision_without_accept_rebase():
+    v = load_vendored()
+    annual = build_annual(v.aggregate, v.release, v.zip_sha256)
+    area = build_area(v.aggregate, annual, v.release, v.zip_sha256)
+    existing_area = {(r["fao_area"], r["obs_year"]): r["catch_t"] for r in area}
+    existing_area[("61", 2022)] *= 1.05
+    store = FakeStore({(r["series_key"], r["obs_year"]): r["catch_t"] for r in annual},
+                      existing_area=existing_area)
+    code, out = _run(["--offline"], env=ENV, store_factory=lambda u, k: store)
+    assert code == 1 and store.written == {} and "bloqueado areas:" in out
+    assert "trava_areas novos=0 revisados=1 grandes=1" in out
+    code, out = _run(["--offline", "--accept-rebase"], env=ENV, store_factory=lambda u, k: store)
+    assert code == 0 and "upsert_ok anual=434 areas=1363" in out
+
+
+def test_store_existing_area_reads_explicit_columns():
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=[{"fao_area": "61", "obs_year": 2024, "catch_t": 2.5}])
+
+    s = SupabaseFisheriesStore(url=ENV["SUPABASE_URL"], service_key=KEY,
+                               client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert s.existing_area() == {("61", 2024): 2.5}
+    assert seen[0].url.path == "/rest/v1/climate_fisheries_capture_area_annual"
+    assert seen[0].url.params["select"] == "fao_area,obs_year,catch_t"

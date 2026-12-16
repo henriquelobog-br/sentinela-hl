@@ -1,7 +1,7 @@
 """Persistencia da Fase Pesca global via Supabase REST (PostgREST), service_role somente server-side.
 
 A chave nunca e impressa: mensagens de erro passam por [REDACTED]. Leitura com colunas explicitas e
-paginada. Escrita so por upsert (merge-duplicates); revisoes sao gravadas pelo trigger da 059.
+paginada. Escrita so por upsert (merge-duplicates); revisoes sao gravadas pelos triggers da 059 e da 060.
 """
 
 from __future__ import annotations
@@ -12,10 +12,12 @@ import httpx
 
 EXPECTED_SUPABASE_URL = "https://bugnxcgvnnxxfwnzskbm.supabase.co"
 ANNUAL_TABLE = "climate_fisheries_capture_annual"
+AREA_TABLE = "climate_fisheries_capture_area_annual"
 TOP_TABLE = "climate_fisheries_top_countries"
 STOCK_TABLE = "climate_fisheries_stock_status"
 CONFLICT = {
     ANNUAL_TABLE: "series_key,obs_year",
+    AREA_TABLE: "fao_area,obs_year",
     TOP_TABLE: "obs_year,rank",
     STOCK_TABLE: "obs_year,method",
 }
@@ -70,26 +72,34 @@ class SupabaseFisheriesStore:
         return written
 
     def existing_annual(self) -> dict[tuple[str, int], float]:
+        return self._existing(ANNUAL_TABLE, "series_key")
+
+    def existing_area(self) -> dict[tuple[str, int], float]:
+        return self._existing(AREA_TABLE, "fao_area")
+
+    def _existing(self, table: str, key_col: str) -> dict[tuple[str, int], float]:
+        if table not in CONFLICT:
+            raise FisheriesStoreError(f"tabela fora da allowlist: {table}")
         out: dict[tuple[str, int], float] = {}
         offset = 0
         while True:
-            params = {"select": "series_key,obs_year,catch_t", "order": "series_key.asc,obs_year.asc",
+            params = {"select": f"{key_col},obs_year,catch_t", "order": f"{key_col}.asc,obs_year.asc",
                       "limit": str(PAGE), "offset": str(offset)}
             try:
-                response = self._client.get(f"{self._url}/rest/v1/{ANNUAL_TABLE}", params=params,
+                response = self._client.get(f"{self._url}/rest/v1/{table}", params=params,
                                             headers=_headers(self._key))
             except httpx.HTTPError as exc:
-                raise self._fail(f"leitura {ANNUAL_TABLE}", exc=exc) from None
+                raise self._fail(f"leitura {table}", exc=exc) from None
             if response.status_code != 200:
-                raise self._fail(f"leitura {ANNUAL_TABLE}", response)
+                raise self._fail(f"leitura {table}", response)
             rows = response.json()
             if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-                raise FisheriesStoreError(f"leitura {ANNUAL_TABLE}: resposta fora do contrato")
+                raise FisheriesStoreError(f"leitura {table}: resposta fora do contrato")
             for row in rows:
-                key, year, value = row.get("series_key"), row.get("obs_year"), row.get("catch_t")
+                key, year, value = row.get(key_col), row.get("obs_year"), row.get("catch_t")
                 if (not isinstance(key, str) or not isinstance(year, int) or isinstance(value, bool)
                         or not isinstance(value, (int, float))):
-                    raise FisheriesStoreError(f"leitura {ANNUAL_TABLE}: linha incompleta")
+                    raise FisheriesStoreError(f"leitura {table}: linha incompleta")
                 out[(key, year)] = float(value)
             if len(rows) < PAGE:
                 return out
