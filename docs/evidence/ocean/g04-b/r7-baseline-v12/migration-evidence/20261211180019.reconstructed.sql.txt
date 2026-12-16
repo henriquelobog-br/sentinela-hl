@@ -1,0 +1,354 @@
+-- G04_A_R1: atomically protect scientific revision ordering + content identity.
+-- Additive. Does not mutate scientific rows, history, series, constraints, cron, Auth, R11, or production data.
+
+DO $collision_check$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p
+    JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname = 'ocean_scientific_indicator_apply_if_newer'
+  ) THEN
+    RAISE EXCEPTION 'ocean_scientific_indicator_apply_if_newer name collision; no changes applied';
+  END IF;
+END
+$collision_check$
+
+CREATE FUNCTION public.ocean_scientific_indicator_apply_if_newer(
+  p_indicator_key text,
+  p_title text,
+  p_value double precision,
+  p_display_value text,
+  p_unit text,
+  p_quality_status text,
+  p_quality_reason text,
+  p_scientific_time timestamptz,
+  p_acquired_at timestamptz,
+  p_source_provider text,
+  p_source_dataset text,
+  p_source_variable text,
+  p_source_url text,
+  p_source_version text,
+  p_source_sha256 text,
+  p_spatial_scope text,
+  p_methodology text,
+  p_methodology_version text,
+  p_calculation_version text,
+  p_coverage double precision,
+  p_sample_count integer,
+  p_eligible_count integer,
+  p_revision_identity text,
+  p_provenance jsonb,
+  p_official_revision_order bigint DEFAULT NULL,
+  p_official_revision_order_verified boolean DEFAULT false
+)
+RETURNS TABLE(
+  result text,
+  result_indicator_key text,
+  result_revision_identity text,
+  result_scientific_time timestamptz,
+  result_acquired_at timestamptz,
+  result_reason text
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_current public.ocean_scientific_indicators%ROWTYPE;
+  v_history public.ocean_scientific_indicator_history%ROWTYPE;
+  v_history_exists boolean := false;
+  v_history_match boolean := false;
+  v_current_match boolean := false;
+  v_current_official_revision_order bigint;
+  v_new_provenance jsonb;
+BEGIN
+  -- Identity scope: only source-independent, scientifically validated authorized indicators.
+  IF p_indicator_key IS NULL OR p_indicator_key NOT IN ('I01', 'I03', 'I04') THEN
+    RETURN QUERY SELECT
+      'REJECTED_INDICATOR_SCOPE', COALESCE(p_indicator_key, ''), COALESCE(p_revision_identity, ''),
+      p_scientific_time, p_acquired_at, 'indicator_key_not_allowed';
+    RETURN;
+  END IF;
+
+  -- Strict payload validation. No coercion, repair, invented evidence, or partial promotion.
+  IF
+    p_title IS NULL OR btrim(p_title) = ''
+    OR p_value IS NULL OR p_value::text IN ('NaN', 'Infinity', '-Infinity', 'inf', '-inf')
+    OR p_display_value IS NULL OR btrim(p_display_value) = ''
+    OR p_quality_status IS NULL OR p_quality_status NOT IN ('FRESH', 'STALE')
+    OR p_quality_reason IS NULL OR btrim(p_quality_reason) = ''
+    OR p_scientific_time IS NULL OR NOT isfinite(p_scientific_time)
+    OR p_acquired_at IS NULL OR NOT isfinite(p_acquired_at)
+    OR p_source_provider IS NULL OR btrim(p_source_provider) = ''
+    OR p_source_dataset IS NULL OR btrim(p_source_dataset) = ''
+    OR p_source_url IS NULL OR btrim(p_source_url) = ''
+    OR p_spatial_scope IS NULL OR btrim(p_spatial_scope) = ''
+    OR p_methodology IS NULL OR btrim(p_methodology) = ''
+    OR p_methodology_version IS NULL OR btrim(p_methodology_version) = ''
+    OR p_calculation_version IS NULL OR btrim(p_calculation_version) = ''
+    OR p_revision_identity IS NULL OR btrim(p_revision_identity) = ''
+    OR p_provenance IS NULL OR jsonb_typeof(p_provenance) <> 'object'
+    OR (p_coverage IS NOT NULL AND (
+      p_coverage::text IN ('NaN', 'Infinity', '-Infinity', 'inf', '-inf')
+      OR p_coverage < 0 OR p_coverage > 1
+    ))
+    OR (p_sample_count IS NOT NULL AND p_sample_count < 0)
+    OR (p_eligible_count IS NOT NULL AND p_eligible_count < 0)
+    OR (p_source_sha256 IS NOT NULL AND btrim(p_source_sha256) !~* '^[0-9a-f]{64}$')
+  THEN
+    RETURN QUERY SELECT
+      'REJECTED_INVALID_PAYLOAD', p_indicator_key, COALESCE(p_revision_identity, ''),
+      p_scientific_time, p_acquired_at, 'scientific_payload_invalid';
+    RETURN;
+  END IF;
+
+  -- Required scientific methodology + identity, without reimplementing any science.
+  IF p_indicator_key = 'I01' AND p_calculation_version <> 'i01_areawt_v1' THEN
+    RETURN QUERY SELECT 'REJECTED_INVALID_PAYLOAD', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at, 'i01_methodology_mismatch';
+    RETURN;
+  END IF;
+  IF p_indicator_key = 'I03' AND p_calculation_version <> 'i03_wvht_v1' THEN
+    RETURN QUERY SELECT 'REJECTED_INVALID_PAYLOAD', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at, 'i03_methodology_mismatch';
+    RETURN;
+  END IF;
+  IF p_indicator_key = 'I04' AND p_calculation_version <> 'i04_oni_v1' THEN
+    RETURN QUERY SELECT 'REJECTED_INVALID_PAYLOAD', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at, 'i04_methodology_mismatch';
+    RETURN;
+  END IF;
+  IF p_indicator_key = 'I04' AND (
+    p_title <> 'Oceanic Niño Index (ONI)'
+    OR p_source_dataset <> 'ONI based on ERSST.v5 Niño 3.4'
+    OR p_source_variable <> 'ONI anomaly'
+    OR p_source_version <> 'ERSST.v5 ONI'
+    OR p_provenance->>'index_name' <> 'Oceanic Niño Index (ONI)'
+    OR p_provenance->'roni_promoted' = 'true'::jsonb
+    OR p_title ~* '\mRONI\M'
+    OR p_source_dataset ~* '\mRONI\M'
+    OR p_source_variable ~* '\mRONI\M'
+    OR p_methodology ~* '\mRONI\M'
+    OR p_calculation_version ~* '\mRONI\M'
+  ) THEN
+    RETURN QUERY SELECT 'REJECTED_INVALID_PAYLOAD', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at, 'i04_oni_only';
+    RETURN;
+  END IF;
+
+  -- D2 containment is checked, never repaired. Any divergence aborts before a scientific write.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conname = 'ocean_tao_containment_g01'
+      AND conrelid = 'public.ocean_scientific_indicators'::regclass
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conname = 'ocean_tao_series_containment_g01'
+      AND conrelid = 'public.ocean_scientific_indicator_series'::regclass
+  ) THEN
+    RAISE EXCEPTION 'containment_constraint_missing';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ocean_scientific_indicators i
+    WHERE i.indicator_key = 'I02'
+      AND i.value IS NULL AND i.quality_status = 'UNAVAILABLE' AND i.display_value = 'Indisponível'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.ocean_scientific_indicators i
+    WHERE i.indicator_key = 'I05'
+      AND i.value IS NULL AND i.quality_status = 'UNAVAILABLE' AND i.display_value = 'Indisponível'
+  ) OR EXISTS (SELECT 1 FROM public.ocean_scientific_indicator_series) THEN
+    RAISE EXCEPTION 'containment_divergent';
+  END IF;
+
+  -- Serialize all writers for this key. Re-read current state only after acquiring lock.
+  SELECT i.* INTO v_current
+  FROM public.ocean_scientific_indicators i
+  WHERE i.indicator_key = p_indicator_key
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 'REJECTED_INVALID_PAYLOAD', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at, 'current_row_missing';
+    RETURN;
+  END IF;
+
+  IF v_current.scientific_time IS NOT NULL AND p_scientific_time < v_current.scientific_time THEN
+    RETURN QUERY SELECT
+      'REJECTED_OLDER_SCIENTIFIC_TIME', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+      'incoming_scientific_time_older_than_locked_current';
+    RETURN;
+  END IF;
+
+  SELECT h.* INTO v_history
+  FROM public.ocean_scientific_indicator_history h
+  WHERE h.indicator_key = p_indicator_key
+    AND h.revision_identity = p_revision_identity;
+  v_history_exists := FOUND;
+
+  IF v_history_exists THEN
+    v_history_match :=
+      v_history.scientific_time IS NOT DISTINCT FROM p_scientific_time
+      AND v_history.value IS NOT DISTINCT FROM p_value
+      AND v_history.display_value = p_display_value
+      AND v_history.unit IS NOT DISTINCT FROM p_unit
+      AND v_history.quality_status = p_quality_status
+      AND v_history.source_sha256 IS NOT DISTINCT FROM p_source_sha256
+      AND v_history.revision_identity = p_revision_identity
+      AND v_history.provenance = p_provenance;
+    IF NOT v_history_match THEN
+      RETURN QUERY SELECT
+        'REJECTED_REVISION_IDENTITY_CONFLICT', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+        'history_revision_identity_content_divergent';
+      RETURN;
+    END IF;
+  END IF;
+
+  v_current_match :=
+    v_current.title = p_title
+    AND v_current.value IS NOT DISTINCT FROM p_value
+    AND v_current.display_value = p_display_value
+    AND v_current.unit IS NOT DISTINCT FROM p_unit
+    AND v_current.quality_status = p_quality_status
+    AND v_current.quality_reason = p_quality_reason
+    AND v_current.scientific_time IS NOT DISTINCT FROM p_scientific_time
+    AND v_current.source_provider = p_source_provider
+    AND v_current.source_dataset = p_source_dataset
+    AND v_current.source_variable IS NOT DISTINCT FROM p_source_variable
+    AND v_current.source_url = p_source_url
+    AND v_current.source_version IS NOT DISTINCT FROM p_source_version
+    AND v_current.source_sha256 IS NOT DISTINCT FROM p_source_sha256
+    AND v_current.spatial_scope = p_spatial_scope
+    AND v_current.methodology = p_methodology
+    AND v_current.methodology_version = p_methodology_version
+    AND v_current.calculation_version = p_calculation_version
+    AND v_current.coverage IS NOT DISTINCT FROM p_coverage
+    AND v_current.sample_count IS NOT DISTINCT FROM p_sample_count
+    AND v_current.eligible_count IS NOT DISTINCT FROM p_eligible_count
+    AND v_current.revision_identity = p_revision_identity
+    AND v_current.provenance = p_provenance;
+
+  IF v_current.revision_identity = p_revision_identity THEN
+    IF v_current_match AND v_history_match THEN
+      RETURN QUERY SELECT
+        'SKIPPED_IDENTICAL_REVISION', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+        'identical_revision_and_content_already_persisted; no_rewrite';
+      RETURN;
+    END IF;
+    RETURN QUERY SELECT
+      'REJECTED_REVISION_IDENTITY_CONFLICT', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+      'current_revision_identity_content_divergent_or_history_inconsistent';
+    RETURN;
+  END IF;
+
+  IF p_scientific_time = v_current.scientific_time THEN
+    IF v_history_exists THEN
+      RETURN QUERY SELECT
+        'REJECTED_REVISION_IDENTITY_CONFLICT', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+        'same_scientific_time_revision_already_recorded';
+      RETURN;
+    END IF;
+
+    IF NOT (
+      COALESCE(p_official_revision_order_verified, false)
+      AND p_official_revision_order IS NOT NULL
+      AND p_official_revision_order > 0
+    ) THEN
+      RETURN QUERY SELECT
+        'REJECTED_UNPROVEN_REVISION_ORDER', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+        'same_scientific_time_requires_verified_official_revision_order';
+      RETURN;
+    END IF;
+
+    IF v_current.provenance->>'official_revision_order' IS NULL
+       OR v_current.provenance->>'official_revision_order' !~ '^[0-9]+$' THEN
+      RETURN QUERY SELECT
+        'REJECTED_UNPROVEN_REVISION_ORDER', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+        'current_official_revision_order_not_recorded';
+      RETURN;
+    END IF;
+
+    BEGIN
+      v_current_official_revision_order := (v_current.provenance->>'official_revision_order')::bigint;
+    EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+      RETURN QUERY SELECT
+        'REJECTED_UNPROVEN_REVISION_ORDER', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+        'current_official_revision_order_invalid';
+      RETURN;
+    END;
+
+    IF p_official_revision_order <= v_current_official_revision_order THEN
+      RETURN QUERY SELECT
+        'REJECTED_UNPROVEN_REVISION_ORDER', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+        'official_revision_order_not_after_current';
+      RETURN;
+    END IF;
+  END IF;
+
+  -- Reject history identity collisions even when scientific time would otherwise advance.
+  IF v_history_exists THEN
+    RETURN QUERY SELECT
+      'REJECTED_REVISION_IDENTITY_CONFLICT', p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at,
+      'revision_identity_already_recorded';
+    RETURN;
+  END IF;
+
+  v_new_provenance := p_provenance;
+  IF p_scientific_time = v_current.scientific_time THEN
+    v_new_provenance := p_provenance || jsonb_build_object(
+      'official_revision_order', p_official_revision_order,
+      'official_revision_order_verified', true
+    );
+  END IF;
+
+  UPDATE public.ocean_scientific_indicators i SET
+    title = p_title,
+    value = p_value,
+    display_value = p_display_value,
+    unit = p_unit,
+    quality_status = p_quality_status,
+    quality_reason = p_quality_reason,
+    scientific_time = p_scientific_time,
+    acquired_at = p_acquired_at,
+    last_attempt_at = p_acquired_at,
+    last_success_at = p_acquired_at,
+    source_provider = p_source_provider,
+    source_dataset = p_source_dataset,
+    source_variable = p_source_variable,
+    source_url = p_source_url,
+    source_version = p_source_version,
+    source_sha256 = p_source_sha256,
+    spatial_scope = p_spatial_scope,
+    methodology = p_methodology,
+    methodology_version = p_methodology_version,
+    calculation_version = p_calculation_version,
+    coverage = p_coverage,
+    sample_count = p_sample_count,
+    eligible_count = p_eligible_count,
+    revision_identity = p_revision_identity,
+    provenance = v_new_provenance,
+    updated_at = p_acquired_at
+  WHERE i.indicator_key = p_indicator_key;
+
+  INSERT INTO public.ocean_scientific_indicator_history(
+    indicator_key, scientific_time, acquired_at, value, display_value, unit,
+    quality_status, source_sha256, revision_identity, provenance
+  ) VALUES (
+    p_indicator_key, p_scientific_time, p_acquired_at, p_value, p_display_value, p_unit,
+    p_quality_status, p_source_sha256, p_revision_identity, v_new_provenance
+  );
+
+  RETURN QUERY SELECT
+    CASE WHEN p_scientific_time = v_current.scientific_time THEN 'PROMOTED_OFFICIAL_REVISION' ELSE 'PROMOTED_NEW_SCIENTIFIC_TIME' END,
+    p_indicator_key, p_revision_identity, p_scientific_time, p_acquired_at, 'atomic_current_and_history_promoted';
+END;
+$function$
+
+REVOKE EXECUTE ON FUNCTION public.ocean_scientific_indicator_apply_if_newer(
+  text, text, double precision, text, text, text, text, timestamptz, timestamptz,
+  text, text, text, text, text, text, text, text, text, text, double precision,
+  integer, integer, text, jsonb, bigint, boolean
+) FROM PUBLIC, anon, authenticated
+
+GRANT EXECUTE ON FUNCTION public.ocean_scientific_indicator_apply_if_newer(
+  text, text, double precision, text, text, text, text, timestamptz, timestamptz,
+  text, text, text, text, text, text, text, text, text, text, double precision,
+  integer, integer, text, jsonb, bigint, boolean
+) TO service_role

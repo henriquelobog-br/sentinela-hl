@@ -1,0 +1,28 @@
+CREATE OR REPLACE FUNCTION public.ocean_scientific_indicators_manifest()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_indicators jsonb;
+  v_series jsonb;
+begin
+  select coalesce(jsonb_agg(to_jsonb(i) order by i.indicator_key), '[]'::jsonb)
+    into v_indicators
+    from public.ocean_scientific_indicators i;
+
+  select coalesce(jsonb_agg(to_jsonb(s) order by s.day_utc), '[]'::jsonb)
+    into v_series
+    from public.ocean_scientific_indicator_series s
+   where s.day_utc >= (current_date - 90);
+
+  return jsonb_build_object(
+    'schema_version', 'ocean_scientific_indicators_v1',
+    'generated_at', now(),
+    'indicators', v_indicators,
+    'series', v_series
+  );
+end;
+$function$
+
