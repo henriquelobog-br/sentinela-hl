@@ -1,4 +1,4 @@
-"""CLI Fase Pesca global: captura marinha anual da FAO (por oceano), top 10 paises e estoques -> Supabase.
+"""CLI Fase Pesca global: captura marinha anual da FAO (por oceano e por area), top 10 paises e estoques -> Supabase.
 
 Exemplos:
   python -m sentinela.cli.climate_fisheries_annual --dry-run
@@ -38,8 +38,17 @@ from sentinela.climate_fisheries.parse import (
     parse_release_index,
     parse_stock_csv,
 )
-from sentinela.climate_fisheries.pipeline import build_annual, build_stock, build_top, freshness, guard
+from sentinela.climate_fisheries.pipeline import (
+    AREA_KEY,
+    build_annual,
+    build_area,
+    build_stock,
+    build_top,
+    freshness,
+    guard,
+)
 from sentinela.climate_fisheries.sources import (
+    AREA_CODES,
     FAO_INDEX_URL,
     OCEAN_AREAS,
     WORLD,
@@ -48,6 +57,7 @@ from sentinela.climate_fisheries.sources import (
 )
 from sentinela.climate_fisheries.store import (
     ANNUAL_TABLE,
+    AREA_TABLE,
     STOCK_TABLE,
     TOP_TABLE,
     FisheriesStoreError,
@@ -125,7 +135,7 @@ def _mt(t: float) -> str:
 
 
 def _summary(annual: list[dict[str, Any]], top: list[dict[str, Any]], stock: list[dict[str, Any]],
-             log: Callable[[str], None]) -> None:
+             log: Callable[[str], None], area: Optional[list[dict[str, Any]]] = None) -> None:
     world = [r for r in annual if r["series_key"] == WORLD]
     peak = max(world, key=lambda r: r["catch_t"])
     last = world[-1]
@@ -137,6 +147,13 @@ def _summary(annual: list[dict[str, Any]], top: list[dict[str, Any]], stock: lis
         p = max(rows, key=lambda r: r["catch_t"])
         log(f"serie {key} n={len(rows)} {rows[0]['obs_year']}->{rows[-1]['obs_year']} "
             f"pico={p['obs_year']}:{_mt(p['catch_t'])} ultimo={_mt(rows[-1]['catch_t'])}")
+    area = area or []
+    codes = [a for a in AREA_CODES if any(r["fao_area"] == a for r in area)]
+    log(f"areas n={len(codes)} linhas={len(area)} soma_areas=WORLD (tolerancia 1 t)")
+    for code in codes:
+        rows = [r for r in area if r["fao_area"] == code]
+        log(f"area {code} n={len(rows)} {rows[0]['obs_year']}->{rows[-1]['obs_year']} "
+            f"ultimo={_mt(rows[-1]['catch_t'])}")
     log("top " + "; ".join(f"{r['rank']}.{r['country_iso3'] or r['country_un']} {_mt(r['catch_t'])} "
                            f"({r['catch_t'] / r['world_marine_t']:.1%})" for r in top))
     log("estoques " + "; ".join(f"{r['obs_year']}/{r['method']}={r['sustainable_pct']:g}%" for r in stock))
@@ -189,6 +206,7 @@ def main(
         stock_rows = parse_stock_csv(raw_stock.decode("utf-8"))
         log(f"fonte SOFIA_CSV sha256={stock_sha[:12]} pontos={len(stock_rows)}")
         annual = build_annual(agg, release, sha)
+        area = build_area(agg, annual, release, sha)
         top = build_top(agg, annual, release, sha)
         stock = build_stock(stock_rows, stock_sha)
     except DATA_ERRORS as exc:
@@ -199,33 +217,40 @@ def main(
         return EXIT_DATA
 
     log(f"edicao_usada={release} fonte={release_url(release)} licenca=CC-BY-4.0")
-    _summary(annual, top, stock, log)
+    _summary(annual, top, stock, log, area)
     for warning in freshness(agg, today):
         log(f"aviso {warning}")
 
     try:
         existing = store.existing_annual() if store is not None else {}  # type: ignore[union-attr]
+        existing_area = store.existing_area() if store is not None else {}  # type: ignore[union-attr]
     except FisheriesStoreError as exc:
         log(f"erro_dados {exc}")
         return EXIT_DATA
     rep = guard(annual, existing, accept_rebase=args.accept_rebase)
+    rep_area = guard(area, existing_area, accept_rebase=args.accept_rebase, key=AREA_KEY)
     for err in rep.errors:
         log(f"bloqueado {err}")
+    for err in rep_area.errors:
+        log(f"bloqueado areas: {err}")
     log(f"trava novos={rep.new_rows} revisados={rep.revised} grandes={rep.large} max_rel={rep.max_rel:.2%} "
         f"bloqueada={'sim' if rep.errors else 'nao'}")
-    if rep.errors:
+    log(f"trava_areas novos={rep_area.new_rows} revisados={rep_area.revised} grandes={rep_area.large} "
+        f"max_rel={rep_area.max_rel:.2%} bloqueada={'sim' if rep_area.errors else 'nao'}")
+    if rep.errors or rep_area.errors:
         return EXIT_DATA
     if args.dry_run:
-        log(f"dry_run anual={len(annual)} top={len(top)} estoques={len(stock)} (nada gravado)")
+        log(f"dry_run anual={len(annual)} areas={len(area)} top={len(top)} estoques={len(stock)} (nada gravado)")
         return EXIT_OK
     try:
         n_annual = store.upsert(ANNUAL_TABLE, annual)  # type: ignore[union-attr]
+        n_area = store.upsert(AREA_TABLE, area)  # type: ignore[union-attr]
         n_top = store.upsert(TOP_TABLE, top)  # type: ignore[union-attr]
         n_stock = store.upsert(STOCK_TABLE, stock)  # type: ignore[union-attr]
     except FisheriesStoreError as exc:
         log(f"erro_dados upsert {exc}")
         return EXIT_DATA
-    log(f"upsert_ok anual={n_annual} top={n_top} estoques={n_stock}")
+    log(f"upsert_ok anual={n_annual} areas={n_area} top={n_top} estoques={n_stock}")
     return EXIT_OK
 
 

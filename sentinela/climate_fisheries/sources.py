@@ -53,6 +53,8 @@ INLAND_AREAS = frozenset({"01", "02", "03", "04", "05", "06", "07", "08"})
 # 98/99 existem na tabela de codigos como marinhas, mas nao tem captura de animais (2026.1.0).
 OTHER_MARINE_CODES = frozenset({"98", "99"})
 AREA_TO_SERIES = {a: k for k, areas in OCEAN_AREAS.items() for a in areas}
+# Ordem estavel das 19 areas marinhas (mapa por area; tabela da 060).
+AREA_CODES = tuple(sorted(MARINE_AREAS))
 
 FIRST_YEAR = 1950
 TOP_N = 10

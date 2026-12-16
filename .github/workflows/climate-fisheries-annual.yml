@@ -1,7 +1,8 @@
 name: Climate fisheries annual (FAO global marine capture)
 
 # Captura marinha mundial (FAO FishStat, Global capture production; CC BY 4.0 + termos da FAO), animais
-# aquaticos nas 19 areas marinhas (18-88), por oceano; top 10 paises do ultimo ano; estado dos estoques
+# aquaticos nas 19 areas marinhas (18-88), por oceano e por area (mapa; migracao 060); top 10 paises do
+# ultimo ano; estado dos estoques
 # transcrito da SOFIA (sentinela/climate_fisheries/data/fao_stock_status.csv, revisado por PR).
 # Fonte padrao: agregado versionado da edicao fixada (sentinela/climate_fisheries/data/fao_capture_*/,
 # conferido por sha256). fao.org fica atras do Cloudflare: se responder 403 aos runners, o log diz

@@ -8,10 +8,23 @@ from datetime import date
 from typing import Any
 
 from .parse import Aggregate, FisheriesContractError, StockRow
-from .sources import AREA_TO_SERIES, FAO_LICENSE, MAX_WORLD_T, SERIES_KEYS, TOP_N, WORLD, release_url
+from .sources import (
+    AREA_CODES,
+    AREA_TO_SERIES,
+    FAO_LICENSE,
+    MAX_WORLD_T,
+    SERIES_KEYS,
+    TOP_N,
+    WORLD,
+    release_url,
+)
 
 ANNUAL_COLUMNS = (
     "series_key", "obs_year", "catch_t", "imputed_t", "estimated_t",
+    "source_release", "source_url", "source_license", "source_sha256",
+)
+AREA_COLUMNS = (
+    "fao_area", "obs_year", "catch_t", "imputed_t", "estimated_t",
     "source_release", "source_url", "source_license", "source_sha256",
 )
 TOP_COLUMNS = (
@@ -25,6 +38,9 @@ STOCK_COLUMNS = (
 CHANGE_EPS = 0.5  # toneladas: qualquer mudanca >= 0,5 t e revisao (registrada pelo trigger da 059)
 REBASE_REL = 0.02  # mudanca > 2% ...
 REBASE_ABS_T = 10_000.0  # ... e > 10 mil t num valor ja gravado bloqueia sem --accept-rebase
+AREA_SUM_TOL_T = 1.0  # soma das 19 areas x linha WORLD (arredondamento a 0,001 t por linha)
+SERIES_KEY = ("series_key", "obs_year")
+AREA_KEY = ("fao_area", "obs_year")
 
 
 @dataclass
@@ -61,6 +77,34 @@ def build_annual(agg: Aggregate, release: str, sha256: str) -> list[dict[str, An
     return out
 
 
+def build_area(agg: Aggregate, annual: list[dict[str, Any]], release: str, sha256: str) -> list[dict[str, Any]]:
+    """Uma linha por (area, ano) com registro na FAO. Area sem registro num ano fica AUSENTE (nunca zero).
+    Antes de devolver, confere ano a ano: soma das areas == linha WORLD (tolerancia AREA_SUM_TOL_T)."""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, int]] = set()
+    for r in sorted(agg.areas, key=lambda a: (AREA_CODES.index(a.area) if a.area in AREA_CODES else -1, a.year)):
+        if r.area not in AREA_CODES:
+            raise FisheriesContractError(f"area {r.area}: fora das 19 areas marinhas")
+        if (r.area, r.year) in seen:
+            raise FisheriesContractError(f"area {r.area} {r.year}: linha duplicada")
+        seen.add((r.area, r.year))
+        if not 0 <= r.catch_t <= MAX_WORLD_T:
+            raise FisheriesContractError(f"area {r.area} {r.year}: captura fora da faixa")
+        out.append({"fao_area": r.area, "obs_year": r.year, "catch_t": round(r.catch_t, 3),
+                    "imputed_t": round(r.imputed_t, 3), "estimated_t": round(r.estimated_t, 3)}
+                   | _prov(release, sha256))
+    world = {r["obs_year"]: r["catch_t"] for r in annual if r["series_key"] == WORLD}
+    sums: dict[int, float] = defaultdict(float)
+    for r in out:
+        sums[r["obs_year"]] += r["catch_t"]
+    if set(sums) != set(world):
+        raise FisheriesContractError("areas x WORLD: anos diferentes")
+    for year, total in sorted(world.items()):
+        if abs(sums[year] - total) > AREA_SUM_TOL_T:
+            raise FisheriesContractError(f"areas x WORLD {year}: soma {sums[year]:.3f} != {total:.3f}")
+    return out
+
+
 def build_top(agg: Aggregate, annual: list[dict[str, Any]], release: str, sha256: str) -> list[dict[str, Any]]:
     year = agg.last_year
     world = next(r["catch_t"] for r in annual if r["series_key"] == WORLD and r["obs_year"] == year)
@@ -87,10 +131,11 @@ def build_stock(rows: list[StockRow], sha256: str) -> list[dict[str, Any]]:
 
 
 def guard(records: list[dict[str, Any]], existing: dict[tuple[str, int], float], *,
-          accept_rebase: bool) -> GuardReport:
-    """existing: (series_key, obs_year) -> catch_t gravado. Mudanca grande bloqueia sem --accept-rebase."""
+          accept_rebase: bool, key: tuple[str, str] = SERIES_KEY) -> GuardReport:
+    """existing: (chave, obs_year) -> catch_t gravado. Mudanca grande bloqueia sem --accept-rebase.
+    key: SERIES_KEY (serie por oceano, 059) ou AREA_KEY (por area, 060); mesma regra nos dois."""
     rep = GuardReport()
-    new = {(r["series_key"], r["obs_year"]): r["catch_t"] for r in records}
+    new = {(r[key[0]], r[key[1]]): r["catch_t"] for r in records}
     for key, old in sorted(existing.items()):
         if key not in new:
             rep.errors.append(f"{key[0]} {key[1]}: valor gravado sumiu da fonte")
