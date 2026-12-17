@@ -25,7 +25,8 @@ def _sql(path: Path) -> str:
 def test_061_follows_060_and_is_unique():
     names = sorted(p.name for p in (ROOT / "supabase/migrations").glob("[0-9][0-9][0-9]_*.sql"))
     assert names.index(MIGRATION.name) == names.index("060_climate_fisheries_areas.sql") + 1
-    assert names[-1] == MIGRATION.name
+    # 061 vem logo depois da 060; migracoes posteriores (062+) sao permitidas.
+    assert MIGRATION.name in names
     assert len([n for n in names if n.startswith("061_")]) == 1
 
 
