@@ -1,0 +1,45 @@
+name: Ocean TAO candidate (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      persist:
+        description: "Persist only after separate production authorization and environment approval"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ocean-tao-single-worker
+  cancel-in-progress: false
+jobs:
+  dry-run:
+    if: ${{ !inputs.persist }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: node cli.mjs --dry-run
+        working-directory: sentinela/ocean_tao
+  persist:
+    if: ${{ inputs.persist && github.ref == 'refs/heads/main' }}
+    environment: ocean-tao-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: node cli.mjs --persist
+        working-directory: sentinela/ocean_tao
+        env:
+          TAO_PERSIST_AUTHORIZED: 'yes'
+          SENTINELA_SUPABASE_URL: https://bugnxcgvnnxxfwnzskbm.supabase.co
+          SENTINELA_SUPABASE_SERVICE_KEY: ${{ secrets.SENTINELA_SUPABASE_SERVICE_KEY }}

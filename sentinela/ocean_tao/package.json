@@ -1,0 +1,16 @@
+{
+  "name": "sentinela-ocean-tao",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test tests/worker.test.mjs tests/postgrest.test.mjs",
+    "test:edge": "node --experimental-transform-types --test tests/edge.test.mjs",
+    "test:db": "node tests/isolated-db.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3"
+  }
+}
