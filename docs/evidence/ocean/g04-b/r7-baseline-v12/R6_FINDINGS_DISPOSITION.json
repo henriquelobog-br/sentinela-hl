@@ -1,0 +1,152 @@
+{
+  "cancellation_counter": "cancelled_station_count is hard-coded to 1 when budgetExhausted or rateLimited, independent of actual cancelled station count.",
+  "concurrency": "I05 series read/validation occurs before current-row FOR UPDATE; uniqueness can abort a transaction but does not remove the race.",
+  "consumer_writer_inventory": {
+    "consumers": [
+      "manifest RPC reads current and series",
+      "e83fac76 frontend calls Edge /manifest and renders response"
+    ],
+    "coverage_limitation": "Database-wide trigger/view/cron inventory relies on R6 catalog evidence and is not claimed exhaustive; no single-writer closure claimed.",
+    "not_found_in_verified_coverage": [
+      "additional GitHub workflow writers",
+      "additional repository scripts referencing the four tables"
+    ],
+    "producers": [
+      "V12 Edge Function direct PATCH for unavailable attempts",
+      "V12 Edge Function invokes apply_if_newer",
+      "apply_if_newer updates current and inserts history/series",
+      "V12 Edge Function inserts runs"
+    ]
+  },
+  "field_classification": {
+    "acquisition_telemetry": "OPERATIONAL_VOLATILE",
+    "latest_obs_stations": "OPERATIONAL_VOLATILE",
+    "official_revision_order": "IDENTITY_METADATA",
+    "redirect_timeout": "OPERATIONAL_VOLATILE (not present in recovered V12 or current/history snapshot)",
+    "revision_identity": "IDENTITY_METADATA",
+    "source_sha256": "IDENTITY_METADATA backed by source bytes where available"
+  },
+  "findings": [
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": false,
+      "disposition": "CLOSED_DOCUMENTARY_RECONCILIATION",
+      "evidence": "R6 ZIP SHA256 matches FINAL_REPORT; external SHA256SUMS has 989 valid entries. ZIP has 988 regular files: 987 direct path matches plus one content-identical Unicode filename mapping; FINAL_REPORT is external; ZIP itself was not covered.",
+      "finding_id": "NB-R6-01",
+      "original_finding": "FULL_PACKAGE_SHA256_MANIFEST_MISSING",
+      "rationale": "R7 does not claim retroactive full-package manifest proof and creates an independent R7 manifest."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": true,
+      "disposition": "CLOSED_VERIFIED",
+      "evidence": "I02 current/history same revision_identity but latest_obs_stations differs 819/812; acquisition_telemetry is attached to provenance but excluded from revision identity; UNAVAILABLE path persists only attempt/failure timestamps and omits TAO telemetry from run detail.",
+      "finding_id": "NB-R6-02",
+      "original_finding": "BLK06_INVESTIGATION_INCOMPLETE",
+      "rationale": "Investigation is complete; BLK-06 is confirmed and preserved, not corrected."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": false,
+      "disposition": "CLOSED_VERIFIED",
+      "evidence": "Fresh SELECT snapshot at 2026-12-16T20:48:56.683488Z captured I01/I03/I04 FRESH and I02/I05 UNAVAILABLE.",
+      "finding_id": "NB-R6-03",
+      "original_finding": "INDICATOR_STATE_EVIDENCE_STALE",
+      "rationale": "Current snapshot replaces stale R6 observation without acquisition or promotion."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": false,
+      "disposition": "CLOSED_VERIFIED",
+      "evidence": "Exact 13-path documentary allowlist generated with source, SHA256, size, purpose, scan result, and execution risk.",
+      "finding_id": "NB-R6-04",
+      "original_finding": "VERSIONING_ALLOWLIST_INCOMPLETE",
+      "rationale": "No glob staging; no deploy/migration/workflow path."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": false,
+      "disposition": "CLOSED_VERIFIED",
+      "evidence": "Repository IDs and current default heads checked. sentinela-hl is backend/scientific owner and exact project-linked historical target; e83fac76 is frontend/manifest consumer; sentinelahub-frontend is neither current scientific backend nor authoritative frontend.",
+      "finding_id": "ADDITIONAL_R6_FINDING_01",
+      "original_finding": "TARGET_REPOSITORY_IDENTITY_DIVERGENCE",
+      "rationale": "Target is unambiguous for documentary backend baseline."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": false,
+      "disposition": "CLOSED_DOCUMENTARY_RECONCILIATION",
+      "evidence": "Actual ZIP: 1131 entries = 143 directories + 988 regular files. 989 denotes external manifest lines. G00-G14 contains 15 identifiers.",
+      "finding_id": "ADDITIONAL_R6_FINDING_02",
+      "original_finding": "PACKAGE_ENTRY_COUNT_RECONCILIATION_REQUIRED",
+      "rationale": "Historical numbers now have explicit meanings."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": true,
+      "disposition": "PRESERVED_LIMITATION_NON_BLOCKING_FOR_BASELINE",
+      "evidence": "Registry stores four statements. Canonical reconstruction SHA256 verified; evidence file adds one final LF. Original migration file bytes remain unavailable.",
+      "finding_id": "ADDITIONAL_R6_FINDING_03",
+      "original_finding": "MIGRATION_ORIGINAL_BYTES_UNPROVEN",
+      "rationale": "Artifact is historical evidence only and is named .sql.txt outside executable migration paths."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": false,
+      "disposition": "CLOSED_VERIFIED",
+      "evidence": "All 988 regular ZIP entries scanned. Conservative candidates were classified; package includes public client configuration and test literals, so the package is excluded. The 8 selected source/SQL artifacts contain no literal-secret signatures.",
+      "finding_id": "ADDITIONAL_R6_FINDING_04",
+      "original_finding": "FULL_PACKAGE_SECURITY_REVIEW_INCOMPLETE",
+      "rationale": "Only approved clean artifacts and generated documentation are versioned."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": true,
+      "disposition": "PRESERVED_LIMITATION_NON_BLOCKING_FOR_BASELINE",
+      "evidence": "Verified coverage includes four GitHub candidates, full R6 repository snapshots, V12 source, two RPCs, workflows, migrations, REST references, and R6 catalog evidence. Frontend e83fac76 consumes /manifest. V12/RPC write current/history/series/runs. No other workflow/script reference found. Database-wide trigger/view coverage remains bounded by R6 catalog evidence and is not claimed exhaustive.",
+      "finding_id": "ADDITIONAL_R6_FINDING_05",
+      "original_finding": "SOURCE_CONSUMER_COVERAGE_INCOMPLETE",
+      "rationale": "Documentary versioning adds no executable writer; single-writer contract remains explicitly open."
+    },
+    {
+      "blocks_baseline_versioning": false,
+      "blocks_r8_implementation": false,
+      "disposition": "CLOSED_DOCUMENTARY_RECONCILIATION",
+      "evidence": "Inclusive identifiers G00 through G14 total 15.",
+      "finding_id": "ADDITIONAL_R6_FINDING_06",
+      "original_finding": "GATE_COUNT_REPORTING_INCONSISTENCY",
+      "rationale": "R7 reports all 15 identifiers."
+    }
+  ],
+  "methodology": {
+    "I02": {
+      "code": "i02_tao_sst24h_v1",
+      "current": "i02_tao_v1",
+      "history": "calculation_version not stored in recovered history table",
+      "rpc_required": "i02_tao_sst24h_v1",
+      "seed_current": "i02_tao_v1"
+    },
+    "I05": {
+      "code": "i05_tao_sst_stationmean_v1",
+      "current": "i05_tao_sst_v1",
+      "history": "no I05 history rows",
+      "rpc_required": "i05_tao_sst_stationmean_v1",
+      "seed_current": "i05_tao_sst_v1"
+    }
+  },
+  "provenance_comparison": {
+    "confirmed_instability": "Operational telemetry may change provenance without changing revision_identity, causing retry conflicts. Legacy I02 already shows same identity with divergent current/history provenance and state.",
+    "rpc_current_compares": "full scientific payload including source_sha256, revision_identity, and provenance",
+    "rpc_history_compares": [
+      "scientific_time",
+      "value",
+      "display_value",
+      "unit",
+      "quality_status",
+      "source_sha256",
+      "revision_identity",
+      "provenance"
+    ]
+  },
+  "unavailable_telemetry": "Incoming UNAVAILABLE updates only last_attempt_at and last_failure_at. acquisition_telemetry is not persisted to current provenance and is not emitted by indicatorObservability into run detail."
+}

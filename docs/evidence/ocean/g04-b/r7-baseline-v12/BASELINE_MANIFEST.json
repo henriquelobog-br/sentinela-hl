@@ -1,0 +1,60 @@
+{
+  "artifacts": [
+    {
+      "path": "deployed-source/index.ts",
+      "sha256": "414e14598bb246495a14d48750121369c669f51ec3c6ae7b5715c682ea284d90",
+      "size": 66586
+    },
+    {
+      "path": "deployed-source/science.ts",
+      "sha256": "6f26de5547d7f136f2d2569c5092751c7cc798dab08e27ee93f5b6f746e85806",
+      "size": 17431
+    },
+    {
+      "path": "deployed-source/containment.ts",
+      "sha256": "44f4424d47d6508f21a3363221738541336a7a27e146e2564ab5a7e52fb4daf1",
+      "size": 10005
+    },
+    {
+      "path": "deployed-source/tao.ts",
+      "sha256": "029da1ec03a650c89f9b29b88e4e70a7cdc7eee22e0e8cdb4fc0897c17d6c6ee",
+      "size": 16962
+    },
+    {
+      "path": "deployed-source/tao_catalog.ts",
+      "sha256": "87a0b2741df1c21999cad146e56856c0dd10e9be61e7bfb8920ac6660745f583",
+      "size": 4292
+    },
+    {
+      "path": "migration-evidence/20261211180019.reconstructed.sql.txt",
+      "sha256": "ed3d3ab5999fb8c9902327619f116a2667060cf772d4428f09fa1389ce7be5fa",
+      "size": 15013
+    },
+    {
+      "path": "rpc-evidence/ocean_scientific_indicator_apply_if_newer.sql.txt",
+      "sha256": "99311a7896e9143edeb6fec2384d14bc33c07b6efae71b3e5cc9b3cbf4b1cc9b",
+      "size": 18282
+    },
+    {
+      "path": "rpc-evidence/ocean_scientific_indicators_manifest.sql.txt",
+      "sha256": "0c03e61c16ba707e96f856e9be15b19f11bfd787ddcc54405a3b732ceb62af73",
+      "size": 755
+    }
+  ],
+  "bundle_sha256": "6f5364a8a62fcfa90a3bca0d893edd924b2db455341f08dbe2cd08616c82980e",
+  "current_version_observed": 12,
+  "edge_function": "ocean-scientific-indicators",
+  "functional_corrections_included": false,
+  "historical_version": 12,
+  "migration_canonical_sha256": "33e70153c8897ebb6ef2c5279b5e581b4da7c37c227bab36f4acbfae1d30f643",
+  "migration_execution_approved": false,
+  "migration_original_bytes_verified": false,
+  "migration_recovery_kind": "RECONSTRUCTED_FROM_REGISTERED_STATEMENTS",
+  "production_deployment_approved": false,
+  "purpose": "AUDIT_AND_REPRODUCIBILITY_ONLY",
+  "recovered_at_utc": "2026-12-16T15:28:55Z",
+  "rpc_catalog_definition_sha256": {
+    "ocean_scientific_indicator_apply_if_newer": "5997f746d377157ed00a329384c8da1d640e0cf897270cb766c61bc230d5d984",
+    "ocean_scientific_indicators_manifest": "a1101cfebea6dfcf95e016bf897dcbd5135b5526b663e1026adaa1eaffb82b21"
+  }
+}
