@@ -24,6 +24,7 @@ from dotenv import dotenv_values
 from sentinela.persistence import (
     SupabaseCanonicalProvenanceStore,
     SupabasePipelineRunAuditStore,
+    safe_error_type,
 )
 from sentinela.real_signals import RealSignalRun, RealSignalSettings, run_real_signals
 from sentinela.seismic_editorial.operational import (
@@ -234,6 +235,78 @@ def _exclusive_local_lock(path: Path) -> Iterator[None]:
 
 DEFAULT_JOB_TIMEOUT_SECONDS = 900
 
+# Allowlisted HOLD stages only. Arbitrary exception text must never become a stage.
+_KNOWN_HOLD_STAGES = frozenset(
+    {
+        "unknown",
+        "env_loading",
+        "concurrency_guard",
+        "orchestrator",
+        "seismic_editorial",
+        "initialization",
+        "audit_collector_start",
+        "collection",
+        "audit_collector_finish",
+        "canonical_acceptance",
+        "canonical_event_persistence",
+        "event_persistence",
+        "scientific_pipeline",
+        "canonical_signal_persistence",
+        "signal_persistence",
+        "completed",
+    }
+)
+
+
+class _HoldDiagnostics:
+    stage: str = "unknown"
+
+
+_HOLD = _HoldDiagnostics()
+
+
+def _reset_hold_diagnostics() -> None:
+    _HOLD.stage = "unknown"
+
+
+def _safe_hold_stage(value: object) -> str:
+    if isinstance(value, str) and value in _KNOWN_HOLD_STAGES:
+        return value
+    return "unknown"
+
+
+def _set_hold_stage(stage: str) -> None:
+    _HOLD.stage = _safe_hold_stage(stage)
+
+
+def _safe_hold_error_type(exc: BaseException) -> str:
+    return safe_error_type(exc) or "OperationalError"
+
+
+def _attach_hold_stage_if_missing(exc: BaseException) -> None:
+    attached = getattr(exc, "error_stage", None)
+    if isinstance(attached, str) and attached in _KNOWN_HOLD_STAGES:
+        return
+    try:
+        setattr(exc, "error_stage", _safe_hold_stage(_HOLD.stage))
+    except Exception:
+        return
+
+
+def _resolve_hold_error_stage(exc: BaseException) -> str:
+    attached = getattr(exc, "error_stage", None)
+    if isinstance(attached, str) and attached in _KNOWN_HOLD_STAGES:
+        return attached
+    return _safe_hold_stage(_HOLD.stage)
+
+
+def _print_operational_hold(exc: BaseException) -> None:
+    print("O4C_OPERATIONAL_RUN=HOLD")
+    print("O4C_OPERATIONAL_RUN_EXECUTED=UNKNOWN_OR_NO")
+    print("O4C_AUTOMATIC_RETRY=NO")
+    print(f"O4C_HOLD_ERROR_TYPE={_safe_hold_error_type(exc)}")
+    print(f"O4C_HOLD_ERROR_STAGE={_resolve_hold_error_stage(exc)}")
+
 
 class OperationalJobTimeout(OperationalRunnerError):
     """Raised when the bounded operational job runtime is exceeded."""
@@ -342,55 +415,66 @@ def run_once(
         SupabaseSeismicEditorialStore
     ),
 ) -> RealSignalRun:
-    values = _load_environment(env_file)
-    settings = RealSignalSettings.from_env()
-    guard_fn = guard or _remote_concurrency_guard
+    _reset_hold_diagnostics()
+    try:
+        _set_hold_stage("env_loading")
+        values = _load_environment(env_file)
+        settings = RealSignalSettings.from_env()
+        guard_fn = guard or _remote_concurrency_guard
 
-    with _exclusive_local_lock(lock_file):
-        with guard_fn(
-            url=values["SENTINELA_SUPABASE_URL"],
-            service_key=values["SENTINELA_SUPABASE_SERVICE_KEY"],
-            timeout=settings.timeout_seconds,
-        ):
-            audit_store = audit_store_factory(
+        _set_hold_stage("concurrency_guard")
+        with _exclusive_local_lock(lock_file):
+            with guard_fn(
                 url=values["SENTINELA_SUPABASE_URL"],
                 service_key=values["SENTINELA_SUPABASE_SERVICE_KEY"],
                 timeout=settings.timeout_seconds,
-            )
-
-            canonical_store = canonical_store_factory(
-                url=values["SENTINELA_SUPABASE_URL"],
-                service_key=values["SENTINELA_SUPABASE_SERVICE_KEY"],
-                timeout=settings.timeout_seconds,
-            )
-
-            with _job_timeout(job_timeout_seconds):
-                run = run_fn(
-                    settings=settings,
-                    sources=_validate_sources(sources),
-                    event_store=None,
-                    store=None,
-                    audit_store=audit_store,
-                    canonical_store=canonical_store,
-                    audit_mode="persist",
-                    audit_initiated_by=INITIATED_BY,
+            ):
+                _set_hold_stage("orchestrator")
+                audit_store = audit_store_factory(
+                    url=values["SENTINELA_SUPABASE_URL"],
+                    service_key=values["SENTINELA_SUPABASE_SERVICE_KEY"],
+                    timeout=settings.timeout_seconds,
                 )
 
-                if "usgs" in sources:
-                    seismic_events = select_hourly_usgs_events(run)
-                    if seismic_events:
-                        editorial_store = seismic_editorial_store_factory(
-                            url=values["SENTINELA_SUPABASE_URL"],
-                            service_key=values["SENTINELA_SUPABASE_SERVICE_KEY"],
-                            timeout=settings.timeout_seconds,
-                        )
-                        generate_and_persist(
-                            seismic_events,
-                            store=editorial_store,
-                            generated_at=run.result.completed_at,
-                        )
+                canonical_store = canonical_store_factory(
+                    url=values["SENTINELA_SUPABASE_URL"],
+                    service_key=values["SENTINELA_SUPABASE_SERVICE_KEY"],
+                    timeout=settings.timeout_seconds,
+                )
 
-                return run
+                with _job_timeout(job_timeout_seconds):
+                    run = run_fn(
+                        settings=settings,
+                        sources=_validate_sources(sources),
+                        event_store=None,
+                        store=None,
+                        audit_store=audit_store,
+                        canonical_store=canonical_store,
+                        audit_mode="persist",
+                        audit_initiated_by=INITIATED_BY,
+                    )
+
+                    if "usgs" in sources:
+                        _set_hold_stage("seismic_editorial")
+                        seismic_events = select_hourly_usgs_events(run)
+                        if seismic_events:
+                            editorial_store = seismic_editorial_store_factory(
+                                url=values["SENTINELA_SUPABASE_URL"],
+                                service_key=values["SENTINELA_SUPABASE_SERVICE_KEY"],
+                                timeout=settings.timeout_seconds,
+                            )
+                            generate_and_persist(
+                                seismic_events,
+                                store=editorial_store,
+                                generated_at=run.result.completed_at,
+                            )
+
+                    return run
+    except OperationalLeaseHeld:
+        raise
+    except Exception as exc:
+        _attach_hold_stage_if_missing(exc)
+        raise
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -438,6 +522,7 @@ def main(argv: list[str] | None = None) -> int:
         print("O4C_OPERATIONAL_RUN_EXECUTED=NO")
         return 2
 
+    _reset_hold_diagnostics()
     try:
         run = run_once(
             env_file=args.env_file,
@@ -449,10 +534,8 @@ def main(argv: list[str] | None = None) -> int:
         print("O4C_REMOTE_CONCURRENCY_GUARD=HELD")
         print("O4C_OPERATIONAL_RUN_EXECUTED=NO")
         return 3
-    except (OperationalRunnerError, httpx.HTTPError, ValueError, RuntimeError):
-        print("O4C_OPERATIONAL_RUN=HOLD")
-        print("O4C_OPERATIONAL_RUN_EXECUTED=UNKNOWN_OR_NO")
-        print("O4C_AUTOMATIC_RETRY=NO")
+    except (OperationalRunnerError, httpx.HTTPError, ValueError, RuntimeError) as exc:
+        _print_operational_hold(exc)
         return 1
 
     print(f"run_id={run.result.run_id}")

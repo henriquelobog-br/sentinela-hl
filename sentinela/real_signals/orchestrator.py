@@ -149,6 +149,14 @@ class _AuditProgress:
     canonical_signals_persisted: int = 0
 
 
+def _attach_progress_stage(exc: BaseException, stage: str) -> None:
+    """Attach the current orchestrator stage for secret-free HOLD diagnostics."""
+    try:
+        setattr(exc, "error_stage", stage)
+    except Exception:
+        return
+
+
 _COLLECTOR_AREAS: dict[str, tuple[str, ...]] = {
     "cams": ("atmospheric_science",),
     "cmr": ("atmospheric_science",),
@@ -462,25 +470,29 @@ def run_real_signals(
     )
     progress = _AuditProgress()
 
-    if canonical_store is not None and audit_store is None:
-        raise ValueError("canonical persistence requires PipelineRunAuditStore")
-    if canonical_store is not None and (event_store is not None or store is not None):
-        raise ValueError(
-            "canonical persistence cannot be combined with legacy scientific stores"
-        )
-    if canonical_store is not None and mode != "persist":
-        raise ValueError("canonical persistence requires persist audit mode")
-
-    if audit_store is not None:
-        audit_store.create_run(
-            PipelineRunAuditStart(
-                run_id=run_id,
-                initiated_by=audit_initiated_by,
-                mode=mode,
-                started_at=started_at,
-                requested_sources=requested_sources,
+    try:
+        if canonical_store is not None and audit_store is None:
+            raise ValueError("canonical persistence requires PipelineRunAuditStore")
+        if canonical_store is not None and (event_store is not None or store is not None):
+            raise ValueError(
+                "canonical persistence cannot be combined with legacy scientific stores"
             )
-        )
+        if canonical_store is not None and mode != "persist":
+            raise ValueError("canonical persistence requires persist audit mode")
+
+        if audit_store is not None:
+            audit_store.create_run(
+                PipelineRunAuditStart(
+                    run_id=run_id,
+                    initiated_by=audit_initiated_by,
+                    mode=mode,
+                    started_at=started_at,
+                    requested_sources=requested_sources,
+                )
+            )
+    except Exception as exc:
+        _attach_progress_stage(exc, progress.stage)
+        raise
 
     try:
         run = _execute_real_signals(
@@ -497,6 +509,7 @@ def run_real_signals(
             progress=progress,
         )
     except Exception as exc:
+        _attach_progress_stage(exc, progress.stage)
         if canonical_store is not None:
             try:
                 canonical_store.finalize_manifest(
