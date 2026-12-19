@@ -4,10 +4,27 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from sentinela.cli import run_operational
 from sentinela.real_signals import RealSignalRun, RunResult
+
+FAKE_SECRET_MESSAGE = (
+    "sb_secret_FAKE_TOKEN_abc123 "
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig "
+    "Bearer super-secret-token "
+    "https://example.supabase.co/rest/v1/rpc?apikey=sb_secret_FAKE "
+    "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig"
+)
+FAKE_SECRET_FRAGMENTS = (
+    "sb_secret_FAKE_TOKEN_abc123",
+    "sb_secret_FAKE",
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "Bearer super-secret-token",
+    "https://example.supabase.co/rest/v1/rpc?apikey=sb_secret_FAKE",
+    FAKE_SECRET_MESSAGE,
+)
 
 
 def _complete_run() -> RealSignalRun:
@@ -209,3 +226,225 @@ def test_job_timeout_is_operational_error():
     with pytest.raises(operational.OperationalJobTimeout):
         with operational._job_timeout(1):
             time.sleep(2)
+
+
+def _cli_args(tmp_path, *, sources: str = "usgs") -> list[str]:
+    return [
+        "--execute",
+        "--env-file",
+        str(tmp_path / ".env"),
+        "--lock-file",
+        str(tmp_path / "runner.lock"),
+        "--sources",
+        sources,
+        "--job-timeout-seconds",
+        "30",
+    ]
+
+
+def _patch_run_once_dependencies(
+    monkeypatch,
+    *,
+    run_fn,
+    guard=None,
+    seismic_events=(),
+    generate_and_persist=None,
+):
+    monkeypatch.setattr(
+        run_operational,
+        "_load_environment",
+        lambda path: {
+            "SENTINELA_SUPABASE_URL": run_operational.EXPECTED_SUPABASE_URL,
+            "SENTINELA_SUPABASE_SERVICE_KEY": "sb_secret_test",
+            "SENTINELA_FIRMS_MAP_KEY": "firms-test",
+        },
+    )
+    monkeypatch.setattr(
+        run_operational.RealSignalSettings,
+        "from_env",
+        lambda: SimpleNamespace(timeout_seconds=30.0),
+    )
+
+    @contextmanager
+    def default_guard(**kwargs):
+        yield
+
+    real_run_once = run_operational.run_once
+
+    def wrapped_run_once(**kwargs):
+        return real_run_once(
+            **kwargs,
+            guard=guard or default_guard,
+            run_fn=run_fn,
+            audit_store_factory=lambda **factory_kwargs: object(),
+            canonical_store_factory=lambda **factory_kwargs: object(),
+            seismic_editorial_store_factory=lambda **factory_kwargs: object(),
+        )
+
+    monkeypatch.setattr(run_operational, "run_once", wrapped_run_once)
+    monkeypatch.setattr(
+        run_operational,
+        "select_hourly_usgs_events",
+        lambda run: tuple(seismic_events),
+    )
+    if generate_and_persist is not None:
+        monkeypatch.setattr(
+            run_operational,
+            "generate_and_persist",
+            generate_and_persist,
+        )
+
+
+def _assert_hold_output(output: str, *, error_type: str, error_stage: str) -> None:
+    assert "O4C_OPERATIONAL_RUN=HOLD" in output
+    assert "O4C_OPERATIONAL_RUN_EXECUTED=UNKNOWN_OR_NO" in output
+    assert "O4C_AUTOMATIC_RETRY=NO" in output
+    assert f"O4C_HOLD_ERROR_TYPE={error_type}" in output
+    assert f"O4C_HOLD_ERROR_STAGE={error_stage}" in output
+
+
+def _assert_secret_free(captured) -> None:
+    combined = f"{captured.out}\n{captured.err}"
+    for fragment in FAKE_SECRET_FRAGMENTS:
+        assert fragment not in combined
+    assert "operational env file is missing" not in combined
+    assert "scientific persistence failed" not in combined
+
+
+def test_main_hold_reports_env_loading_stage_without_exception_message(
+    tmp_path,
+    capsys,
+):
+    exit_code = run_operational.main(_cli_args(tmp_path))
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    _assert_hold_output(
+        captured.out,
+        error_type="OperationalRunnerError",
+        error_stage="env_loading",
+    )
+    _assert_secret_free(captured)
+
+
+def test_main_hold_reports_concurrency_guard_stage(
+    monkeypatch,
+    tmp_path,
+    capsys,
+):
+    @contextmanager
+    def failing_guard(**kwargs):
+        raise RuntimeError(FAKE_SECRET_MESSAGE)
+        yield
+
+    _patch_run_once_dependencies(
+        monkeypatch,
+        run_fn=lambda **kwargs: _complete_run(),
+        guard=failing_guard,
+    )
+
+    exit_code = run_operational.main(_cli_args(tmp_path))
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    _assert_hold_output(
+        captured.out,
+        error_type="RuntimeError",
+        error_stage="concurrency_guard",
+    )
+    _assert_secret_free(captured)
+
+
+def test_main_hold_propagates_orchestrator_stage_and_http_error_type(
+    monkeypatch,
+    tmp_path,
+    capsys,
+):
+    def failing_run(**kwargs):
+        error = httpx.HTTPError(FAKE_SECRET_MESSAGE)
+        error.error_stage = "collection"
+        raise error
+
+    _patch_run_once_dependencies(monkeypatch, run_fn=failing_run)
+
+    exit_code = run_operational.main(_cli_args(tmp_path, sources="gdelt"))
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    _assert_hold_output(
+        captured.out,
+        error_type="HTTPError",
+        error_stage="collection",
+    )
+    _assert_secret_free(captured)
+
+
+def test_main_hold_reports_seismic_editorial_stage(
+    monkeypatch,
+    tmp_path,
+    capsys,
+):
+    def exploding_persist(*args, **kwargs):
+        raise RuntimeError(FAKE_SECRET_MESSAGE)
+
+    _patch_run_once_dependencies(
+        monkeypatch,
+        run_fn=lambda **kwargs: _complete_run(),
+        seismic_events=(object(),),
+        generate_and_persist=exploding_persist,
+    )
+
+    exit_code = run_operational.main(_cli_args(tmp_path, sources="usgs"))
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    _assert_hold_output(
+        captured.out,
+        error_type="RuntimeError",
+        error_stage="seismic_editorial",
+    )
+    _assert_secret_free(captured)
+
+
+def test_main_hold_rejects_unallowlisted_stage_and_secret_type_name(
+    monkeypatch,
+    tmp_path,
+    capsys,
+):
+    def failing_run(**kwargs):
+        error = RuntimeError(FAKE_SECRET_MESSAGE)
+        error.error_stage = FAKE_SECRET_MESSAGE
+        raise error
+
+    _patch_run_once_dependencies(monkeypatch, run_fn=failing_run)
+
+    exit_code = run_operational.main(_cli_args(tmp_path, sources="gdelt"))
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    _assert_hold_output(
+        captured.out,
+        error_type="RuntimeError",
+        error_stage="orchestrator",
+    )
+    _assert_secret_free(captured)
+
+
+def test_main_lease_held_path_is_unchanged(
+    monkeypatch,
+    tmp_path,
+    capsys,
+):
+    def leased_run_once(**kwargs):
+        raise run_operational.OperationalLeaseHeld(FAKE_SECRET_MESSAGE)
+
+    monkeypatch.setattr(run_operational, "run_once", leased_run_once)
+
+    exit_code = run_operational.main(_cli_args(tmp_path))
+    captured = capsys.readouterr()
+
+    assert exit_code == 3
+    assert "O4C_REMOTE_CONCURRENCY_GUARD=HELD" in captured.out
+    assert "O4C_OPERATIONAL_RUN_EXECUTED=NO" in captured.out
+    assert "O4C_OPERATIONAL_RUN=HOLD" not in captured.out
+    _assert_secret_free(captured)

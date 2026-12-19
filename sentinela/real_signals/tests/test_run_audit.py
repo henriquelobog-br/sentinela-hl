@@ -195,7 +195,7 @@ def test_global_scientific_failure_is_finalized_without_masking_original():
     audit = RecordingAuditStore()
     result = cams_result(cams_row())
 
-    with pytest.raises(RuntimeError, match="scientific persistence failed"):
+    with pytest.raises(RuntimeError, match="scientific persistence failed") as caught:
         run_real_signals(
             settings=settings(),
             sources=("cams",),
@@ -205,6 +205,7 @@ def test_global_scientific_failure_is_finalized_without_masking_original():
             audit_store=audit,
         )
 
+    assert caught.value.error_stage == "signal_persistence"
     assert audit.finals[0].status == "failed"
     assert audit.finals[0].error_stage == "signal_persistence"
     assert audit.finals[0].error_message == "pipeline execution failed"
